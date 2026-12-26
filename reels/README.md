@@ -128,3 +128,13 @@ Manga Panels, Text Flash Cuts y Comic History Cartoon necesitan además un gener
 ### Licencia
 
 Los videos que hagas son tuyos, también para uso comercial, y no hace falta dar crédito. Las guías del proyecto no se pueden vender ni redistribuir con fines comerciales; por eso el plugin se descarga de su origen y no está copiado acá.
+
+## Primer video: cómo publicar un aviso
+
+`como-publicar/`: 37 s, vertical, con voz, subtítulos y música propia. El guion está en `TREATMENT.md` y las frases en `lines.json`. Los `.mp4` no se guardan en el repositorio. Para rehacerlo, con Lemo-Opuscar instalado (`deps voice`) y ffmpeg 7 o superior:
+
+```bash
+LEMO=~/.lemo-opuscar sh reels/como-publicar/build.sh
+```
+
+Si cambia una frase, borrá `como-publicar/voz/` y ajustá los tiempos en `VO`, dentro de `film.js`.
