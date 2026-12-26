@@ -1,5 +1,7 @@
 # Estudio de reels animados
 
+Hay dos herramientas en el proyecto: 15 skills para reels rápidos (abajo) y [Lemo-Opuscar](#lemo-opuscar-99-estilos-para-videos-con-historia), con 99 estilos para videos más largos con música y voz.
+
 Qué reels puede crear Claude Code con las 15 skills instaladas en `.claude/skills/`, y cuáles sirven para Maldonado Oportunidades. Salen verticales (1080x1920, 30 fps), hechos con código, sin filmar ni usar un editor.
 
 ![Muestras](muestras.jpg)
@@ -68,7 +70,7 @@ La distancia y los minutos del mapa son de ejemplo, y las calles son inventadas:
 
 - **Sin sonido.** Todos los reels rápidos salen mudos. Agregá el audio en Instagram o TikTok al publicar.
 - **Sin cierre de marca.** Solo `/breakdown` muestra el nombre del sitio. En los demás ponelo en el texto de la publicación o como cierre al editar.
-- **La voz es en inglés.** `/stick-figure` y `/zach-3d-films` traen una voz y un sincronizador de subtítulos solo para inglés. En español hace falta grabar tu voz y otra herramienta para los tiempos de las palabras.
+- **La voz es en inglés.** `/stick-figure` y `/zach-3d-films` traen una voz y un sincronizador de subtítulos solo para inglés. Para un video narrado en español usá Lemo-Opuscar, que sí tiene voces en español.
 - **`/anthropic` es pesado.** En la nube, sin placa gráfica, no llegó a generar dos fotos en 100 segundos. Hacelo en una computadora con placa gráfica.
 - **Cartel de `/low-poly`:** 9 letras como máximo en las estaciones de los costados, sin tildes.
 
@@ -82,3 +84,47 @@ La distancia y los minutos del mapa son de ejemplo, y las calles son inventadas:
 | 4 | Ruta con otro empleo real | Buscando alquiler desde diciembre | Gráfico con tus visitas reales |
 
 Repetí en el mes siguiente los dos formatos con más compartidos y guardados, y cambiá los otros.
+
+## Lemo-Opuscar: 99 estilos para videos con historia
+
+[Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) se instala como plugin desde `.claude/settings.json`. En vez de cambiar textos en una escena hecha, Claude dirige una película entera: historia, dibujo, música y voz, todo con código.
+
+| | Las 15 skills | Lemo-Opuscar |
+|---|---|---|
+| Resultado | Clip de 4 a 6 s, sin sonido | Video de 15 a 60 s, con música y voz |
+| Tiempo | Segundos o minutos | De 30 a 60 minutos por video, según sus autores |
+| Formato | Siempre vertical | Horizontal: pedí "vertical 1080x1920" |
+| Voz en español | No | Sí: `ef_dora` (femenina) y `em_alex` (masculina) |
+| Para | Publicar seguido | Un video importante por mes |
+
+### Cómo usarlo
+
+Abrí Claude Code en este proyecto, aceptá el plugin si lo pregunta y pedí:
+
+```
+Hacé un video vertical 1080x1920 de 30 segundos, en español, con voz femenina, en el estilo Isometric People Scene, sobre cómo publicar un aviso en Maldonado Oportunidades.
+```
+
+O escribí `/lemo-opuscar:lemo-opuscar` y te guía. La primera vez descarga la biblioteca a `~/lemo-opuscar`. Necesita Node 20+, **ffmpeg 7+** y Python 3.11+.
+
+Todos los estilos, con video de muestra: [galería](https://lemomo-ai.github.io/lemo-opuscar/).
+
+### Los que mejor le quedan al sitio
+
+| Estilo | Idea |
+|---|---|
+| Isometric People Scene | Cómo publicar un aviso, paso a paso |
+| Pictogram Motion | Catálogo rápido: los empleos o eventos de la semana |
+| Silkscreen Travel Poster | Afiches de Punta del Este, Piriápolis y José Ignacio para eventos |
+| Tilt-Shift Miniature | La temporada en Maldonado como una maqueta |
+| 3D Map Explainer | El departamento en relieve real, con sus localidades |
+| Paper Pop-up Book | Alquileres: la casa que se despliega de un libro |
+| Neon Tubes | Eventos y vida nocturna |
+| Swiss Motion Graphics | Planes y precios para anunciantes |
+| Data Storytelling | Tus visitas y avisos reales |
+
+Manga Panels, Text Flash Cuts y Comic History Cartoon necesitan además un generador de imágenes.
+
+### Licencia
+
+Los videos que hagas son tuyos, también para uso comercial, y no hace falta dar crédito. Las guías del proyecto no se pueden vender ni redistribuir con fines comerciales; por eso el plugin se descarga de su origen y no está copiado acá.
