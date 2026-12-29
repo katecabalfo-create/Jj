@@ -326,7 +326,7 @@
     const freq = { instant: 'Al instante', daily: 'Diario', weekly: 'Semanal' };
     view.innerHTML = `
       <h1>🔔 Notificaciones</h1>
-      ${ME.smtp ? '<p class="muted">Servidor de correo configurado. Los emails se envían automáticamente cada 5 minutos.</p>' : `<div class="alert">No hay SMTP configurado. Para enviar emails definí en el servidor las variables <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code> y <code>SMTP_FROM</code> (ver README). Mientras tanto los correos quedan en cola.</div>`}
+      ${ME.smtp ? '<p class="muted">Servidor de correo configurado. Los emails se envían automáticamente cada 5 minutos.</p>' : `<div class="alert">No hay envío de emails configurado. Definí en el servidor <code>BREVO_API_KEY</code> y <code>SMTP_FROM</code> (recomendado en Railway), o las variables <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code> y <code>SMTP_FROM</code> (ver README). Mientras tanto los correos quedan en cola.</div>`}
       <div class="panel" style="margin-bottom:16px">
         <h2>Enviar ahora / probar</h2>
         <form id="test-form" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -359,7 +359,7 @@
             ? outbox
                 .map(
                   (m) => `<tr><td>${esc(m.to_email)}</td><td><details><summary>${esc(m.subject)}</summary><pre class="mail">${esc(m.body)}</pre></details></td>
-            <td><span class="badge ${m.status === 'sent' ? 'badge-approved' : m.status === 'error' ? 'badge-rejected' : 'badge-pending'}" title="${esc(m.error)}">${m.status === 'sent' ? 'Enviado' : m.status === 'error' ? 'Error' : 'En cola'}</span></td>
+            <td><span class="badge ${m.status === 'sent' ? 'badge-approved' : m.status === 'error' ? 'badge-rejected' : 'badge-pending'}" title="${esc(m.error)}">${m.status === 'sent' ? 'Enviado' : m.status === 'error' ? 'Error' : 'En cola'}</span>${m.status === 'error' && m.error ? `<small class="muted" style="display:block;max-width:260px;margin-top:4px">${esc(m.error)}</small>` : ''}</td>
             <td style="white-space:nowrap">${fmtDate(m.created_at)}</td></tr>`,
                 )
                 .join('')
@@ -371,7 +371,7 @@
       e.preventDefault();
       try {
         const r = await api('/api/admin/test-email', { method: 'POST', json: { to: e.target.to.value } });
-        toast(r.smtp ? `Enviados: ${r.sent}` : 'Email en cola (falta configurar SMTP)');
+        toast(!r.smtp ? 'Email en cola (falta configurar el envío de emails)' : r.sent ? `✅ Enviado (${r.sent})` : 'No se pudo enviar: mirá el error en la lista de abajo');
         route();
       } catch (err) {
         toast(err.message);

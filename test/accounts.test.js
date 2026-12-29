@@ -310,3 +310,9 @@ test('renovar un aviso le avisa al administrador por email y se marca en Pagos',
   const pays = (await admin('GET', '/api/admin/payments?status=pending')).json;
   assert.equal(pays.find((p) => p.id === again.json.id).renewal, 1);
 });
+
+test('envío de emails por la API de Brevo', async () => {
+  const notify = require('../src/notify');
+  assert.deepEqual(notify.parseFrom('Maldonado Oportunidades <contacto@ejemplo.com>'), { name: 'Maldonado Oportunidades', email: 'contacto@ejemplo.com' });
+  assert.deepEqual(notify.parseFrom('contacto@ejemplo.com'), { email: 'contacto@ejemplo.com' });
+});
