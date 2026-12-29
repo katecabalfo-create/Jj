@@ -631,7 +631,7 @@
       ${rows
         .map(
           (p) => `<tr><td><a href="#/pagos/${p.id}">${p.id}</a></td><td>${esc(p.description)}</td><td style="white-space:nowrap">${money(p.amount, p.currency)}</td>
-          <td>${esc((METHOD_LABEL[p.method] || p.method).split(' (')[0])}</td><td><span class="badge ${PAY_BADGE[p.status]}">${PAY_STATUS[p.status]}</span>${p.method === 'transfer' && p.status === 'pending' ? `<div style="font-size:.8rem">${p.has_receipt ? '📎 Comprobante enviado' : `<a href="#/pagos/${p.id}">Subir comprobante</a>`}</div>` : ''}</td><td style="white-space:nowrap">${fmtDate(p.created_at)}</td></tr>`,
+          <td>${esc((METHOD_LABEL[p.method] || p.method).split(' (')[0])}</td><td><span class="badge ${PAY_BADGE[p.status]}">${PAY_STATUS[p.status]}</span>${p.method === 'transfer' && p.status === 'pending' ? `<div style="font-size:.8rem">${p.has_receipt ? '📎 Comprobante enviado' : `<a href="#/pagos/${p.id}">✅ Ya transferí: subir comprobante</a>`}</div>` : ''}</td><td style="white-space:nowrap">${fmtDate(p.created_at)}</td></tr>`,
         )
         .join('')}</tbody></table></div>` : '<div class="empty"><p>Todavía no hiciste pagos.</p></div>'}`;
   }
@@ -651,7 +651,7 @@
       const row = (label, value, copy) =>
         value ? `<div class="bank-row"><span>${label}</span><strong>${esc(value)}</strong>${copy ? `<button type="button" class="btn btn-sm" data-copy="${esc(copy)}">Copiar</button>` : ''}</div>` : '';
       body = `<div class="big">🏦</div><h1>Transferencia a ${esc(t.bank || 'Itaú')}</h1>
-        <p>Transferí el monto exacto desde tu app o home banking (Itaú u otro banco) y subí el comprobante.</p>
+        <p>1) Transferí el monto exacto desde tu app o home banking (Itaú u otro banco).<br>2) Tocá <b>«Ya realicé la transferencia»</b> y subí el comprobante. Nos llega el aviso al instante.</p>
         <div class="bank-card">
           <div class="bank-head">${esc(t.bank || 'Itaú')}<small>${esc(t.accountType || '')} en ${t.currency === 'USD' ? 'dólares' : 'pesos'}</small></div>
           ${row('Monto', money(p.amount, p.currency), String(p.amount))}
@@ -665,12 +665,13 @@
         ${p.has_receipt
           ? `<div class="notice">📎 Recibimos tu comprobante${p.receipt_at ? ` el ${fmtDate(p.receipt_at)}` : ''}. Lo estamos verificando: cuando lo confirmemos tu aviso se publica solo y te avisamos por email.
               <div style="margin-top:8px"><a href="/api/account/payments/${p.id}/receipt" target="_blank">Ver comprobante enviado</a> · <a href="#" id="replace-receipt">Reemplazar</a></div></div>`
-          : ''}
-        <form id="receipt-form" class="panel" style="text-align:left;margin-top:12px" ${p.has_receipt ? 'hidden' : ''}>
-          <h2 style="font-size:1.05rem">📎 Subí el comprobante</h2>
+          : `<button type="button" class="btn btn-primary" id="paid-btn" style="width:100%;margin-top:12px;font-size:1.05rem;padding:14px">✅ Ya realicé la transferencia</button>`}
+        <form id="receipt-form" class="panel" style="text-align:left;margin-top:12px" hidden>
+          <h2 style="font-size:1.05rem">📎 Subí el comprobante de la transferencia</h2>
+          <p class="muted" style="margin-top:0">Una captura de pantalla de la app del banco alcanza.</p>
           <div class="field"><label for="rc-file">Captura o PDF de la transferencia <small>(máx. 8 MB)</small></label><input id="rc-file" type="file" name="receipt" accept="image/jpeg,image/png,image/webp,application/pdf" required></div>
           <div class="field"><label for="rc-note">Comentario <small>(opcional: n.º de operación, cuenta de origen…)</small></label><input id="rc-note" name="payer_note" maxlength="300"></div>
-          <button class="btn btn-primary" style="width:100%">Enviar comprobante</button>
+          <button class="btn btn-primary" style="width:100%">Enviar comprobante y avisar</button>
         </form>
         <p style="margin-top:14px"><button class="btn btn-danger btn-sm" id="cancel-pay">Cancelar este pago</button> <a class="btn btn-sm" href="#/avisos">Mis avisos</a></p>`;
     } else if (p.status === 'pending') {
@@ -699,6 +700,14 @@
         }
       }),
     );
+    const paidBtn = $('#paid-btn');
+    if (paidBtn)
+      paidBtn.addEventListener('click', () => {
+        paidBtn.hidden = true;
+        const f = $('#receipt-form');
+        f.hidden = false;
+        f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     const rep = $('#replace-receipt');
     if (rep)
       rep.addEventListener('click', (e) => {
@@ -715,12 +724,12 @@
         btn.textContent = 'Enviando…';
         try {
           await api(`/api/account/payments/${p.id}/receipt`, { method: 'POST', body: new FormData(rform) });
-          toast('¡Comprobante enviado! Te avisamos cuando lo confirmemos.');
+          toast('¡Listo! Ya le avisamos que hiciste la transferencia. Te escribimos cuando lo confirmemos.');
           paymentView(id);
         } catch (err) {
           toast(err.message);
           btn.disabled = false;
-          btn.textContent = 'Enviar comprobante';
+          btn.textContent = 'Enviar comprobante y avisar';
         }
       });
     const refresh = $('#refresh');

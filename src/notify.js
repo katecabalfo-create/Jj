@@ -5,20 +5,65 @@ const { getCategory } = require('./categories');
 let transporter = null;
 let transporterChecked = false;
 
+function brevoConfigured() {
+  return Boolean(process.env.BREVO_API_KEY);
+}
+
+/** Hay algún medio para mandar emails: la API de Brevo (por HTTPS) o un servidor SMTP. */
 function smtpConfigured() {
-  return Boolean(process.env.SMTP_HOST);
+  return brevoConfigured() || Boolean(process.env.SMTP_HOST);
+}
+
+/** "Nombre <correo@dominio>" → { name, email } */
+function parseFrom(value) {
+  const v = String(value || '').trim();
+  const m = v.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  if (m) return { name: m[1].trim() || undefined, email: m[2].trim() };
+  return { email: v };
+}
+
+/** Envía un email por la API HTTPS de Brevo (funciona aunque el hosting bloquee los puertos SMTP). */
+async function sendWithBrevo(msg) {
+  const sender = parseFrom(msg.from);
+  const body = { sender, to: [{ email: msg.to }], subject: msg.subject, textContent: msg.text };
+  if (msg.html) body.htmlContent = msg.html;
+  if (msg.attachments && msg.attachments.length) {
+    body.attachment = msg.attachments.map((a) => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') }));
+  }
+  if (msg.unsubscribeUrl) body.headers = { 'List-Unsubscribe': `<${msg.unsubscribeUrl}>` };
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': process.env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const j = await res.json();
+      detail = j.message || j.code || '';
+    } catch {}
+    throw new Error(`Brevo respondió ${res.status}${detail ? `: ${detail}` : ''}`);
+  }
 }
 
 function getTransporter() {
   if (transporterChecked) return transporter;
   transporterChecked = true;
-  if (!smtpConfigured()) return null;
+  if (brevoConfigured()) {
+    transporter = { sendMail: (msg) => sendWithBrevo(msg) };
+    return transporter;
+  }
+  if (!process.env.SMTP_HOST) return null;
   const nodemailer = require('nodemailer');
   transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),
     secure: process.env.SMTP_SECURE === '1' || Number(process.env.SMTP_PORT) === 465,
     auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 30000,
   });
   return transporter;
 }
@@ -52,10 +97,27 @@ function footer(sub, baseUrl) {
   return `\n\n—\nRecibís este correo porque configuraste alertas en Maldonado Oportunidades.\nModificar o cancelar: ${baseUrl}/#/alertas?token=${sub.token}\nDarte de baja: ${baseUrl}/api/subscriptions/${sub.token}/unsubscribe`;
 }
 
-function enqueueEmail(db, to, subject, body, { html = '', campaignId = null, unsubscribeUrl = '' } = {}) {
-  db.prepare('INSERT INTO outbox (to_email, subject, body, html, campaign_id, unsubscribe_url) VALUES (?, ?, ?, ?, ?, ?)').run(
-    to, subject, body, html, campaignId, unsubscribeUrl,
+/**
+ * Pone un email en la cola. `attachments`: [{ path, filename }] de archivos del servidor
+ * (se leen al enviar; si el archivo ya no existe, el email sale sin ese adjunto).
+ */
+function enqueueEmail(db, to, subject, body, { html = '', campaignId = null, unsubscribeUrl = '', attachments = [] } = {}) {
+  db.prepare('INSERT INTO outbox (to_email, subject, body, html, campaign_id, unsubscribe_url, attachments) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    to, subject, body, html, campaignId, unsubscribeUrl, JSON.stringify(attachments),
   );
+}
+
+function loadAttachments(json) {
+  let list = [];
+  try {
+    list = JSON.parse(json || '[]');
+  } catch {
+    list = [];
+  }
+  const fs = require('node:fs');
+  return list
+    .filter((a) => a && a.path && fs.existsSync(a.path))
+    .map((a) => ({ filename: a.filename || require('node:path').basename(a.path), content: fs.readFileSync(a.path) }));
 }
 
 /** Se llama cuando un aviso pasa a "aprobado". */
@@ -118,20 +180,29 @@ function buildDigests(db, baseUrl) {
 async function flushOutbox(db) {
   const t = getTransporter();
   if (!t) return { sent: 0, pending: db.prepare("SELECT COUNT(*) n FROM outbox WHERE status = 'queued'").get().n };
-  const from = process.env.SMTP_FROM || process.env.SMTP_USER;
+  const from = process.env.SMTP_FROM || process.env.SMTP_USER || '';
   const rows = db.prepare("SELECT * FROM outbox WHERE status = 'queued' ORDER BY id LIMIT 200").all();
   let sent = 0;
   for (const m of rows) {
     try {
       const msg = { from, to: m.to_email, subject: m.subject, text: m.body };
       if (m.html) msg.html = m.html;
+      const files = loadAttachments(m.attachments);
+      if (files.length) msg.attachments = files;
       // Las promociones incluyen la baja con un clic que ofrecen Gmail y otros clientes de correo
-      if (m.unsubscribe_url) msg.list = { unsubscribe: { url: m.unsubscribe_url, comment: 'Dejar de recibir promociones' } };
+      if (m.unsubscribe_url) {
+        msg.list = { unsubscribe: { url: m.unsubscribe_url, comment: 'Dejar de recibir promociones' } };
+        msg.unsubscribeUrl = m.unsubscribe_url;
+      }
       await t.sendMail(msg);
       db.prepare("UPDATE outbox SET status = 'sent', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), error = '' WHERE id = ?").run(m.id);
       sent++;
     } catch (err) {
-      db.prepare("UPDATE outbox SET status = 'error', error = ? WHERE id = ?").run(String(err.message).slice(0, 500), m.id);
+      const raw = String((err && err.message) || err);
+      const hint = /timeout|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EHOSTUNREACH/i.test(raw)
+        ? ' (el hosting no deja conectarse al servidor de correo: usá Brevo con BREVO_API_KEY)'
+        : '';
+      db.prepare("UPDATE outbox SET status = 'error', error = ? WHERE id = ?").run((raw + hint).slice(0, 500), m.id);
     }
   }
   return { sent, pending: 0 };
@@ -180,4 +251,4 @@ function sendExpiryReminders(db, baseUrl) {
   return rows.length;
 }
 
-module.exports = { formatExpiry, sendExpiryReminders, notifyNewListing, buildDigests, flushOutbox, smtpConfigured, matches, enqueueEmail };
+module.exports = { parseFrom, formatExpiry, sendExpiryReminders, notifyNewListing, buildDigests, flushOutbox, smtpConfigured, matches, enqueueEmail };

@@ -227,6 +227,7 @@ function migrate(db) {
   addColumn(db, 'outbox', 'html', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'outbox', 'campaign_id', 'INTEGER');
   addColumn(db, 'outbox', 'unsubscribe_url', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'outbox', 'attachments', "TEXT NOT NULL DEFAULT '[]'");
   db.exec(`
     CREATE TABLE IF NOT EXISTS crm_notes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

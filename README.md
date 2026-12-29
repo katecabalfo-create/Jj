@@ -128,7 +128,8 @@ La primera vez se cargan unos avisos de ejemplo para ver el sitio funcionando; b
    | `UPLOADS_DIR` | `/app/data/uploads` |
    | `SEED` | `0` (así arranca sin avisos de ejemplo) |
    | `BASE_URL` | `https://tu-dominio` (ver el paso 5) |
-   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | los datos de tu servicio de email |
+   | `BREVO_API_KEY`, `SMTP_FROM` | envío de emails por la API de Brevo (recomendado en Railway) |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | o bien los datos de un servidor SMTP |
 
 5. En **Settings → Networking**, tocá **Generate Domain** para tener una dirección `*.up.railway.app`, o **Custom Domain** para usar tu dominio. Si usás tu dominio, Railway te indica el registro CNAME que tenés que cargar donde lo compraste. Poné esa dirección en `BASE_URL`.
 6. Cada vez que se une un cambio a `main`, Railway vuelve a publicar el sitio solo.
@@ -152,7 +153,9 @@ Sirve en cualquier hosting con Node o Docker (Railway, Render, Fly.io, un VPS…
 
 ## Configurar el envío de emails (alertas)
 
-Definí `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM` (sirve Gmail con contraseña de aplicación, Brevo, Mailgun, Amazon SES, etc.). El servidor envía la cola cada 5 minutos; desde **Panel → Notificaciones** podés mandar un email de prueba o procesar la cola al momento. Sin SMTP, los emails quedan guardados en cola y visibles en el panel.
+**Opción recomendada (Railway y otros hostings que bloquean SMTP): Brevo por API.** Creá una cuenta gratis en brevo.com, verificá el remitente (o el dominio) en *Senders, Domains & Dedicated IPs*, generá una clave en *SMTP & API → API Keys* y definí `BREVO_API_KEY` y `SMTP_FROM` (por ejemplo `Maldonado Oportunidades <contacto@tudominio.com>`). Si `BREVO_API_KEY` está definida, se usa en lugar de SMTP.
+
+**Opción SMTP:** definí `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM` (sirve Gmail con contraseña de aplicación, Namecheap Private Email, Mailgun, Amazon SES, etc.). El servidor envía la cola cada 5 minutos; desde **Panel → Notificaciones** podés mandar un email de prueba o procesar la cola al momento. Sin SMTP, los emails quedan guardados en cola y visibles en el panel.
 
 ## Estructura
 
