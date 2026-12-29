@@ -130,12 +130,26 @@ test('empresa: aviso sin pagar no se publica; transferencia confirmada por admin
   const rc = new FormData();
   rc.set('receipt', new Blob(['%PDF-1.4 comprobante'], { type: 'application/pdf' }), 'comprobante.pdf');
   rc.set('payer_note', 'Operación 998877');
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('contact_email', 'admin@maldonado.example')").run();
   const up = await req('POST', `/api/account/payments/${pay.json.id}/receipt`, rc);
   assert.equal(up.status, 200);
   assert.equal(up.json.has_receipt, true);
   assert.equal(up.json.receipt_file, undefined, 'no expone el nombre del archivo');
   assert.equal((await req('GET', `/api/account/payments/${pay.json.id}/receipt`)).status, 200);
   assert.equal((await client()('GET', `/api/admin/payments/${pay.json.id}/receipt`)).status, 401);
+
+  // Al subir el comprobante: el anunciante recibe la confirmación y, si hay email de contacto, el admin recibe el aviso con el comprobante adjunto
+  const conf = db.prepare("SELECT * FROM outbox WHERE subject LIKE 'Recibimos tu comprobante%' ORDER BY id DESC").get();
+  assert.ok(conf, 'confirmación al anunciante');
+  const adminMail = db.prepare("SELECT * FROM outbox WHERE subject LIKE '%Ya transfirió%' ORDER BY id DESC").get();
+  {
+    assert.ok(adminMail, 'aviso al admin');
+    assert.match(adminMail.body, /Operación 998877/);
+    const att = JSON.parse(adminMail.attachments);
+    assert.equal(att.length, 1);
+    assert.ok(fs.existsSync(att[0].path));
+    assert.match(att[0].filename, /^comprobante-pago-\d+\.pdf$/);
+  }
 
   // Otra empresa no puede ver ni pagar ese aviso
   const other = client();

@@ -361,9 +361,31 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
           req.file.filename, String(req.body?.payer_note || '').slice(0, 300), pay.id,
         );
         const s = getSettings(db);
+        const money = `${pay.currency === 'USD' ? 'US$' : '$'} ${pay.amount}`;
+        const note = String(req.body?.payer_note || '').trim();
+        const replaced = Boolean(pay.receipt_file);
         if (s.contact_email) {
-          enqueueEmail(db, s.contact_email, `Comprobante recibido: pago #${pay.id}`, `${req.user.business_name || req.user.name} (${req.user.email}) subió el comprobante de ${pay.currency === 'USD' ? 'US$' : '$'} ${pay.amount}.\nRevisalo y confirmalo: ${baseUrl(req)}/admin/#/pagos?status=pending&method=transfer`);
+          const ext = path.extname(req.file.filename) || '';
+          enqueueEmail(
+            db,
+            s.contact_email,
+            `💸 ${replaced ? 'Nuevo comprobante' : 'Ya transfirió'}: ${req.user.business_name || req.user.name} — ${money} (pago #${pay.id})`,
+            `${req.user.business_name || req.user.name} avisa que ya realizó la transferencia${replaced ? ' (reemplazó el comprobante anterior)' : ''}.\n\n` +
+              `Anunciante: ${req.user.name}${req.user.business_name ? ` — ${req.user.business_name}` : ''}\n` +
+              `Email: ${req.user.email}${req.user.phone ? `\nTeléfono: ${req.user.phone}` : ''}\n` +
+              `Monto: ${money}\nConcepto: ${pay.description}\nReferencia: Pago ${pay.id}\n` +
+              (note ? `Comentario: ${note}\n` : '') +
+              `\nTe adjuntamos el comprobante. Cuando veas la plata en tu cuenta, confirmá el pago y el aviso se publica solo:\n${baseUrl(req)}/admin/#/pagos?status=pending&method=transfer`,
+            { attachments: [{ path: path.join(receiptDir, req.file.filename), filename: `comprobante-pago-${pay.id}${ext}` }] },
+          );
         }
+        enqueueEmail(
+          db,
+          req.user.email,
+          `Recibimos tu comprobante (pago #${pay.id})`,
+          `Hola ${req.user.name}, recibimos el comprobante de tu transferencia de ${money} (${pay.description}).\n` +
+            `Lo vamos a verificar y, apenas lo confirmemos, tu aviso se publica solo y te avisamos por email.\n\nVer el pago: ${baseUrl(req)}/cuenta/#/pagos/${pay.id}`,
+        );
         res.json(publicPayment(db.prepare('SELECT * FROM payments WHERE id = ?').get(pay.id)));
       } catch (e) {
         next(e);
