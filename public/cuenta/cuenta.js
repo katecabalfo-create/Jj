@@ -124,6 +124,7 @@
         ['#/pagos', '💳 Pagos'],
         ['#/perfil', '👤 Perfil'],
       ];
+      if (t && t.categories.some((c) => c.startsWith('empleo'))) items.splice(3, 0, ['#/postulantes', '👥 Postulantes']);
       const h = location.hash.split('?')[0] || '#/';
       $('#account-nav').innerHTML = items
         .map(([href, label]) => {
@@ -736,6 +737,55 @@
     if (refresh) refresh.addEventListener('click', () => paymentView(id));
   }
 
+  // ---------- Postulantes a los empleos ----------
+  async function applicantsView(params) {
+    const rows = await api(`/api/account/applications${params.aviso ? `?listing=${Number(params.aviso)}` : ''}`);
+    const onlyOne = params.aviso && rows[0] ? rows[0].listing_title : '';
+    const wa = (p) => {
+      const d = String(p || '').replace(/[^\d]/g, '').replace(/^0/, '598');
+      return d.length >= 8 ? d : '';
+    };
+    view.innerHTML = `
+      <div class="section-head"><h1>👥 Postulantes${onlyOne ? ` · ${esc(onlyOne)}` : ''}</h1>${params.aviso ? '<a class="btn btn-sm" href="#/postulantes">Ver todos</a>' : ''}</div>
+      <p class="muted" style="margin-top:0">Cada postulación también te llega por email con el CV adjunto. Si respondés ese email, le contestás directo al postulante. Las postulaciones se borran solas a los 180 días.</p>
+      ${rows.length
+        ? rows
+            .map(
+              (a) => `<article class="panel" style="margin-bottom:12px" data-app="${a.id}">
+          <h2 style="margin:0;font-size:1.1rem">${esc(a.name)} ${a.seen_at ? '' : '<span class="badge badge-new" style="background:var(--accent);color:var(--accent-ink)">Nuevo</span>'}</h2>
+          <div class="muted" style="font-size:.9rem">Para: <a href="#/postulantes?aviso=${a.listing_id}">${esc(a.listing_title)}</a> · ${fmtDate(a.created_at)}</div>
+          ${a.message ? `<p style="white-space:pre-wrap;margin:10px 0">${esc(a.message)}</p>` : ''}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            ${a.has_cv ? `<a class="btn btn-primary btn-sm" href="/api/account/applications/${a.id}/cv" target="_blank" data-seen="${a.id}">📎 Ver CV</a>` : ''}
+            <a class="btn btn-sm" href="mailto:${esc(a.email)}?subject=${encodeURIComponent(`Tu postulación: ${a.listing_title}`)}">✉️ ${esc(a.email)}</a>
+            ${a.phone ? `<a class="btn btn-sm" href="tel:${esc(a.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(a.phone)}</a>` : ''}
+            ${wa(a.phone) ? `<a class="btn btn-sm" href="https://wa.me/${wa(a.phone)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
+            <button class="btn btn-sm btn-danger" data-del="${a.id}" type="button">🗑 Borrar</button>
+          </div>
+        </article>`,
+            )
+            .join('')
+        : `<div class="empty"><div class="big">📭</div><p>Todavía no recibiste postulaciones.</p><p class="muted">Cuando alguien se postule a tus ofertas de empleo desde el sitio, aparece acá y te llega por email.</p><a class="btn" href="#/avisos">Mis avisos</a></div>`}`;
+    $$('[data-seen]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const badge = b.closest('article').querySelector('.badge-new');
+        if (badge) badge.hidden = true;
+      }),
+    );
+    $$('[data-del]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('¿Borrar esta postulación y su CV?')) return;
+        try {
+          await api(`/api/account/applications/${b.dataset.del}`, { method: 'DELETE' });
+          b.closest('article').hidden = true;
+          toast('Postulación borrada');
+        } catch (err) {
+          toast(err.message);
+        }
+      }),
+    );
+  }
+
   async function listingStatsView(id) {
     const st = await api(`/api/account/listings/${id}/stats`);
     view.innerHTML = `<div class="form-page">
@@ -830,6 +880,7 @@
       else if (a === 'avisos') await listView(params);
       else if (a === 'pagos' && b) await paymentView(b);
       else if (a === 'pagos') await paymentsView();
+      else if (a === 'postulantes') await applicantsView(params);
       else if (a === 'perfil') profileView();
       else if (['registro', 'ingresar'].includes(a)) location.hash = '#/';
       else location.hash = '#/';

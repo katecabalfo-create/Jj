@@ -15,6 +15,7 @@ const payments = require('./payments');
 const { createAccountRouter, publicAdvertiser, renderReceipt } = require('./account');
 const { createCrm } = require('./crm');
 const { registerSeoRoutes, homeLd, sectionLinks } = require('./seo');
+const { registerApplicationRoutes, canApply, applicationsDir } = require('./applications');
 const { ACCOUNT_TYPES, ACCOUNT_TYPE_IDS } = require('./categories');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -41,6 +42,7 @@ function rateLimiter(max, windowMs) {
 function createApp(db, options = {}) {
   const uploadDir = options.uploadDir || process.env.UPLOADS_DIR || path.join(__dirname, '..', 'uploads');
   const receiptDir = options.receiptDir || process.env.RECEIPTS_DIR || path.join(__dirname, '..', 'data', 'receipts');
+  const cvDir = options.applicationsDir || applicationsDir();
   fs.mkdirSync(uploadDir, { recursive: true });
 
   const app = express();
@@ -234,7 +236,7 @@ function createApp(db, options = {}) {
     const advertiser = l.user_id
       ? db.prepare('SELECT id, type, name, business_name, verified FROM users WHERE id = ?').get(l.user_id)
       : null;
-    res.json({ ...l, related, advertiser: advertiser ? publicAdvertiser(advertiser) : null });
+    res.json({ ...l, related, advertiser: advertiser ? publicAdvertiser(advertiser) : null, can_apply: canApply(db, l) });
   });
 
   const submitLimiter = rateLimiter(Number(process.env.SUBMIT_LIMIT_PER_HOUR || 10), 60 * 60 * 1000);
@@ -286,6 +288,7 @@ function createApp(db, options = {}) {
   });
 
   // ---------- Cuentas de anunciantes ----------
+  registerApplicationRoutes(app, db, { baseUrl, rateLimiter, dir: cvDir });
   app.use('/api/account', createAccountRouter(db, { handleUpload, prepareImages, discardUploads, baseUrl, rateLimiter, receiptDir }));
 
   // ---------- Alertas / notificaciones ----------

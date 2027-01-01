@@ -177,6 +177,22 @@ function migrate(db) {
       sort INTEGER NOT NULL DEFAULT 0
     );
 
+    CREATE TABLE IF NOT EXISTS applications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+      owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      message TEXT NOT NULL DEFAULT '',
+      cv_file TEXT NOT NULL DEFAULT '',
+      cv_name TEXT NOT NULL DEFAULT '',
+      seen_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_applications_owner ON applications(owner_id, id);
+    CREATE INDEX IF NOT EXISTS idx_applications_listing ON applications(listing_id);
+
     CREATE TABLE IF NOT EXISTS payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -228,6 +244,7 @@ function migrate(db) {
   addColumn(db, 'outbox', 'campaign_id', 'INTEGER');
   addColumn(db, 'outbox', 'unsubscribe_url', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'outbox', 'attachments', "TEXT NOT NULL DEFAULT '[]'");
+  addColumn(db, 'outbox', 'reply_to', "TEXT NOT NULL DEFAULT ''");
   db.exec(`
     CREATE TABLE IF NOT EXISTS crm_notes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

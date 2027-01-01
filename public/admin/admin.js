@@ -643,6 +643,36 @@
   }
 
   // ---------- Router ----------
+  // ---------- Postulaciones a empleos ----------
+  async function applicantsView() {
+    const rows = await api('/api/admin/applications');
+    view.innerHTML = `
+      <h1>📄 Postulantes</h1>
+      <p class="muted" style="margin-top:0">Todas las postulaciones recibidas desde el sitio. A cada empresa le llegan las de sus avisos por email con el CV; las de los avisos que cargaste vos te llegan a tu email de contacto. Se borran solas a los 180 días.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Postulante</th><th>Aviso</th><th>Fecha</th><th></th></tr></thead>
+        <tbody>${
+          rows.length
+            ? rows
+                .map(
+                  (a) => `<tr><td><strong>${esc(a.name)}</strong><div style="font-size:.85rem"><a href="mailto:${esc(a.email)}">${esc(a.email)}</a>${a.phone ? ` · ${esc(a.phone)}` : ''}</div>${a.message ? `<details><summary style="font-size:.85rem">Mensaje</summary><pre class="mail">${esc(a.message)}</pre></details>` : ''}</td>
+            <td><a href="#/avisos/${a.listing_id}">${esc(a.listing_title)}</a></td>
+            <td style="white-space:nowrap">${fmtDate(a.created_at)}</td>
+            <td style="white-space:nowrap">${a.has_cv ? `<a class="btn btn-sm" href="/api/admin/applications/${a.id}/cv" target="_blank">📎 CV</a> ` : ''}<button class="btn btn-sm btn-danger" data-del="${a.id}">🗑</button></td></tr>`,
+                )
+                .join('')
+            : '<tr><td colspan="4" class="muted" style="text-align:center">Todavía no hay postulaciones.</td></tr>'
+        }</tbody>
+      </table></div>`;
+    $$('[data-del]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('¿Borrar esta postulación y su CV?')) return;
+        await api(`/api/admin/applications/${b.dataset.del}`, { method: 'DELETE' });
+        route();
+      }),
+    );
+  }
+
   async function route() {
     const { parts, params } = parseHash();
     setNav();
@@ -652,6 +682,7 @@
       else if (parts[0] === 'avisos') await listingsView(params);
       else if (parts[0] === 'alertas') await alertsView();
       else if (parts[0] === 'usuarios') await usersView(params);
+      else if (parts[0] === 'postulantes') await applicantsView();
       else if (parts[0] === 'pagos') await paymentsView(params);
       else if (parts[0] === 'planes') await plansView();
       else if (parts[0] === 'ajustes') await settingsView();

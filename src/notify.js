@@ -27,6 +27,7 @@ async function sendWithBrevo(msg) {
   const sender = parseFrom(msg.from);
   const body = { sender, to: [{ email: msg.to }], subject: msg.subject, textContent: msg.text };
   if (msg.html) body.htmlContent = msg.html;
+  if (msg.replyTo) body.replyTo = parseFrom(msg.replyTo);
   if (msg.attachments && msg.attachments.length) {
     body.attachment = msg.attachments.map((a) => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') }));
   }
@@ -101,9 +102,9 @@ function footer(sub, baseUrl) {
  * Pone un email en la cola. `attachments`: [{ path, filename }] de archivos del servidor
  * (se leen al enviar; si el archivo ya no existe, el email sale sin ese adjunto).
  */
-function enqueueEmail(db, to, subject, body, { html = '', campaignId = null, unsubscribeUrl = '', attachments = [] } = {}) {
-  db.prepare('INSERT INTO outbox (to_email, subject, body, html, campaign_id, unsubscribe_url, attachments) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-    to, subject, body, html, campaignId, unsubscribeUrl, JSON.stringify(attachments),
+function enqueueEmail(db, to, subject, body, { html = '', campaignId = null, unsubscribeUrl = '', attachments = [], replyTo = '' } = {}) {
+  db.prepare('INSERT INTO outbox (to_email, subject, body, html, campaign_id, unsubscribe_url, attachments, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+    to, subject, body, html, campaignId, unsubscribeUrl, JSON.stringify(attachments), replyTo,
   );
 }
 
@@ -187,6 +188,7 @@ async function flushOutbox(db) {
     try {
       const msg = { from, to: m.to_email, subject: m.subject, text: m.body };
       if (m.html) msg.html = m.html;
+      if (m.reply_to) msg.replyTo = m.reply_to;
       const files = loadAttachments(m.attachments);
       if (files.length) msg.attachments = files;
       // Las promociones incluyen la baja con un clic que ofrecen Gmail y otros clientes de correo

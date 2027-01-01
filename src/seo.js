@@ -205,7 +205,7 @@ function registerSeoRoutes(app, db, { settings, baseUrl }) {
           ${facts.map(([k, v]) => `<dt class="muted">${k}</dt><dd style="margin:0">${v}</dd>`).join('\n          ')}
         </dl>
         <div style="white-space:pre-wrap">${esc(l.description)}</div>
-        <p style="margin-top:20px"><a class="btn btn-primary" href="/#/aviso/${l.id}" style="width:100%;justify-content:center">Ver contacto y más detalles</a></p>
+        <p style="margin-top:20px"><a class="btn btn-primary" href="/#/aviso/${l.id}" style="width:100%;justify-content:center">${cat.id.startsWith('empleo') && !cat.adminOnly ? '📄 Postularme / ver contacto' : 'Ver contacto y más detalles'}</a></p>
       </article>
       <p style="margin-top:16px"><a href="/${cat.id}">← Más avisos de ${esc(cat.label)}</a></p>`;
     res.setHeader('Cache-Control', 'public, max-age=300');

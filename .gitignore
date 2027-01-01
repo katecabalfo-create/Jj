@@ -6,3 +6,4 @@ uploads/*
 .env
 data/.session-secret
 data/receipts/
+data/applications/
