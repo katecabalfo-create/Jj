@@ -9,6 +9,7 @@
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   let META = null;
+  let CANDIDATE = null;
   let COUNTS = {};
 
   const SORT_OPTIONS = [
@@ -678,6 +679,12 @@
   function publishView(params) {
     setTitle('Publicar un aviso');
     renderTabs('publish');
+    if (CANDIDATE) {
+      view.innerHTML = `<div class="empty panel" style="margin:20px 0"><div class="big">💼</div><h2>Tu perfil es de postulante</h2>
+        <p>Con tu perfil podés ver ofertas y postularte, pero no publicar avisos.</p>
+        <p style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><a class="btn btn-primary" href="#/s/empleo-maldonado">Ver empleos</a><a class="btn" href="/postulante/">Mi perfil</a></p></div>`;
+      return;
+    }
     const selected = cat(params.cat) ? params.cat : 'empleo-maldonado';
     if (!META.freePosting) {
       view.innerHTML = `<div class="form-page">
@@ -953,6 +960,18 @@
     } catch {
       view.innerHTML = '<div class="empty" style="margin:24px 0"><p>No se pudo conectar con el servidor. Recargá la página.</p></div>';
       return;
+    }
+    try {
+      CANDIDATE = (await api('/api/candidato/me')).candidate;
+    } catch {
+      CANDIDATE = null;
+    }
+    if (CANDIDATE) {
+      $('#hdr-publish').hidden = true;
+      const acc = $('#hdr-account');
+      acc.href = '/postulante/';
+      acc.title = 'Mi perfil de postulante';
+      acc.innerHTML = '💼 <span class="hide-sm">Mi perfil</span>';
     }
     renderCookieBar();
     renderTopAd();

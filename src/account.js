@@ -85,6 +85,11 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
     fileFilter: (req, file, cb) => (RECEIPT_TYPES[file.mimetype] ? cb(null, true) : cb(new Error('El comprobante debe ser una imagen (JPG, PNG, WEBP) o un PDF.'))),
   });
   const needUser = auth.requireUser(db);
+  // Quien entra con perfil de postulante solo ve ofertas y se postula: no puede crear cuentas de anunciante ni publicar.
+  const noCandidate = (req, res, next) =>
+    auth.currentCandidate(req, db)
+      ? res.status(403).json({ error: 'Tu perfil de postulante es solo para ver ofertas y postularte. No permite publicar avisos. Para publicar, salí de tu perfil de postulante.' })
+      : next();
 
   function sendVerification(user, req) {
     const token = crypto.randomBytes(24).toString('base64url');
@@ -98,7 +103,7 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
   }
 
   // ---------- Registro y sesión ----------
-  r.post('/register', rateLimiter(10, 60 * 60 * 1000), (req, res) => {
+  r.post('/register', noCandidate, rateLimiter(10, 60 * 60 * 1000), (req, res) => {
     const body = req.body || {};
     const errors = {};
     if (!ACCOUNT_TYPE_IDS.includes(body.type)) errors.type = 'Elegí el tipo de cuenta.';
@@ -133,7 +138,7 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
     res.status(201).json({ user: publicUser(user, db) });
   });
 
-  r.post('/login', rateLimiter(15, 15 * 60 * 1000), (req, res) => {
+  r.post('/login', noCandidate, rateLimiter(15, 15 * 60 * 1000), (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!user || !auth.verifyPassword(req.body?.password || '', user.password_hash)) {
