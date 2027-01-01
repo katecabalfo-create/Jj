@@ -12,6 +12,7 @@ const { PUBLIC_WHERE, searchListings, getPublicListing, validateListing, insertL
 const { notifyNewListing, buildDigests, flushOutbox, smtpConfigured, enqueueEmail } = require('./notify');
 const auth = require('./auth');
 const payments = require('./payments');
+const mercadopago = require('./mercadopago');
 const { createAccountRouter, publicAdvertiser, renderReceipt } = require('./account');
 const { createCrm } = require('./crm');
 const { registerSeoRoutes, homeLd, sectionLinks } = require('./seo');
@@ -424,6 +425,8 @@ function createApp(db, options = {}) {
       byStatus, byCategory, views, subs, outbox, last7, smtp: smtpConfigured(), users, revenue, revenue30,
       pendingTransfers, unpaid, pendingReady, demo: payments.demoEnabled(),
       transferReady: payments.availableMethods(db).includes('transfer'),
+      mpConfigured: mercadopago.mpConfigured(),
+      mpReady: payments.availableMethods(db).includes('mercadopago'),
       receiptsToReview: db.prepare("SELECT COUNT(*) n FROM payments WHERE status = 'pending' AND method = 'transfer' AND receipt_file <> ''").get().n,
     });
   });
@@ -597,7 +600,7 @@ function createApp(db, options = {}) {
       where.push('p.status = ?');
       args.push(req.query.status);
     }
-    if (['transfer', 'free', 'demo'].includes(req.query.method)) {
+    if (['mercadopago', 'transfer', 'free', 'demo'].includes(req.query.method)) {
       where.push('p.method = ?');
       args.push(req.query.method);
     }
@@ -614,6 +617,8 @@ function createApp(db, options = {}) {
   admin.post('/payments/:id/approve', (req, res) => {
     const pay = db.prepare('SELECT * FROM payments WHERE id = ?').get(Number(req.params.id));
     if (!pay) return res.status(404).json({ error: 'No encontrado' });
+    // Solo las transferencias se confirman a mano. Mercado Pago se confirma únicamente verificando el pago con su API.
+    if (pay.method !== 'transfer') return res.status(400).json({ error: 'Solo se confirman a mano las transferencias. Los pagos de Mercado Pago se confirman solos cuando Mercado Pago los acredita.' });
     const ok = payments.applyPayment(db, pay.id, { note: String(req.body?.note || 'Confirmado por el administrador').slice(0, 300) }, baseUrl(req));
     res.json({ ok });
   });
@@ -710,6 +715,32 @@ function createApp(db, options = {}) {
   app.use('/api/admin/crm', crm.admin);
 
   app.use('/api/admin', admin);
+
+  // Notificaciones de Mercado Pago: se verifica la firma y se consulta el pago a la API antes de publicar.
+  app.post('/api/mercadopago/webhook', express.urlencoded({ extended: false }), async (req, res) => {
+    const type = req.query.type || req.body?.type;
+    // Según la documentación, el data.id firmado es el de la URL (query params): solo se procesa ese.
+    const dataId = typeof req.query['data.id'] === 'string' ? req.query['data.id'] : '';
+    if (!mercadopago.mpConfigured()) return res.sendStatus(200);
+    const sig = mercadopago.checkSignature(req, dataId);
+    if (!sig.ok) {
+      // Sin MP_WEBHOOK_SECRET no se procesa nada: 503 para que Mercado Pago reintente cuando esté configurada.
+      if (sig.reason === 'no_secret') {
+        console.error('Webhook de Mercado Pago rechazado: falta MP_WEBHOOK_SECRET en el servidor.');
+        return res.sendStatus(503);
+      }
+      return res.sendStatus(401);
+    }
+    if (type !== 'payment' || !dataId) return res.sendStatus(200);
+    try {
+      // Mercado Pago espera la respuesta en 22 s: la consulta tiene un límite menor.
+      mercadopago.syncFromMp(db, await mercadopago.getPayment(dataId, { timeoutMs: 15000 }), { applyPayment: payments.applyPayment, baseUrl: baseUrl(req) });
+      res.sendStatus(200);
+    } catch (err) {
+      console.error('Webhook de Mercado Pago:', err.message);
+      res.sendStatus(500); // Mercado Pago reintenta más tarde
+    }
+  });
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado' }));
   app.get('/cuenta', (req, res) => {

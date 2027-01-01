@@ -1,6 +1,7 @@
 'use strict';
 
-const { getSettings } = require('./db');
+const { getSettings, EXCLUSIVITY_SURCHARGE } = require('./db');
+const mercadopago = require('./mercadopago');
 const { updateListing } = require('./listings');
 const { notifyNewListing, enqueueEmail, formatExpiry } = require('./notify');
 
@@ -9,6 +10,7 @@ const demoEnabled = () => process.env.PAYMENTS_DEMO === '1';
 function availableMethods(db) {
   const s = getSettings(db);
   const m = [];
+  if (mercadopago.mpConfigured() && s.payments_mp_enabled !== '0') m.push('mercadopago');
   if (s.payments_transfer_enabled === '1' && (s.transfer_account_uyu || s.transfer_account_usd)) m.push('transfer');
   if (demoEnabled()) m.push('demo');
   return m;
@@ -58,6 +60,11 @@ function applyPayment(db, paymentId, { providerPaymentId = '', note = '' } = {},
       expires_at: expiresAt,
     };
     // El destacado dura lo que se pagó: si el aviso ya estaba destacado se extiende; si no, empieza ahora.
+    // Exclusividad de rubro: dura lo mismo que la campaña pagada.
+    if (pay.exclusive) {
+      const exFrom = listing.exclusive_until ? Math.max(now, expiryMs(listing.exclusive_until)) : now;
+      patch.exclusive_until = new Date(exFrom + pay.duration_days * DAY_MS).toISOString();
+    }
     if (pay.featured) {
       const featuredFrom = listing.featured && listing.featured_until ? Math.max(now, expiryMs(listing.featured_until)) : now;
       patch.featured = 1;
@@ -70,7 +77,21 @@ function applyPayment(db, paymentId, { providerPaymentId = '', note = '' } = {},
     updateListing(db, listing.id, patch);
     if (patch.status === 'approved') notifyNewListing(db, db.prepare('SELECT * FROM listings WHERE id = ?').get(listing.id), baseUrl);
   }
-  const user = db.prepare('SELECT email, name FROM users WHERE id = ?').get(pay.user_id);
+  const user = db.prepare('SELECT email, name, business_name FROM users WHERE id = ?').get(pay.user_id);
+  const adminTo = getSettings(db).contact_email;
+  if (pay.method === 'mercadopago' && adminTo) {
+    enqueueEmail(
+      db,
+      adminTo,
+      `💳 Pago con Mercado Pago: ${(user && (user.business_name || user.name)) || 'anunciante'} — $ ${pay.amount} (pago #${pay.id})`,
+      `Mercado Pago acreditó el pago #${pay.id}: ${pay.description}.\n` +
+        (pay.exclusive ? 'Incluye EXCLUSIVIDAD DE RUBRO durante la campaña.\n' : '') +
+        (listing ? `El aviso "${listing.title}" ya está publicado.\n` : '') +
+        `Ver pagos: ${baseUrl}/admin/#/pagos`,
+    );
+  } else if (pay.exclusive && adminTo) {
+    enqueueEmail(db, adminTo, `Exclusividad de rubro confirmada (pago #${pay.id})`, `${pay.description}\nIncluye exclusividad de rubro durante la campaña.\nVer pagos: ${baseUrl}/admin/#/pagos`);
+  }
   if (user) {
     enqueueEmail(
       db,
@@ -122,7 +143,12 @@ ${next}`,
   );
 }
 
-async function createCheckout(db, { user, listing, plan, method, baseUrl }) {
+/** Precio final de un plan con o sin exclusividad de rubro (+30 %), redondeado al peso. */
+function checkoutAmount(plan, exclusive) {
+  return exclusive ? Math.round(Number(plan.price) * (1 + EXCLUSIVITY_SURCHARGE)) : Number(plan.price);
+}
+
+async function createCheckout(db, { user, listing, plan, method, exclusive = false, baseUrl }) {
   // Empresas, Servicios y Alquileres publican solo pagando: no hay planes gratis.
   if (!(Number(plan.price) > 0)) throw Object.assign(new Error('Este plan no está disponible. Elegí un plan pago para publicar.'), { status: 400 });
   const m = method;
@@ -131,22 +157,24 @@ async function createCheckout(db, { user, listing, plan, method, baseUrl }) {
     throw Object.assign(new Error(`No hay una cuenta para transferencias en ${plan.currency === 'USD' ? 'dólares' : 'pesos'}.`), { status: 400 });
   }
 
-  const description = `${plan.name} — ${listing.title}`.slice(0, 250);
+  const ex = exclusive ? 1 : 0;
+  const amount = checkoutAmount(plan, ex);
+  const description = `${plan.name}${ex ? ' + exclusividad de rubro' : ''} — ${listing.title}`.slice(0, 250);
   // Es una renovación si el aviso ya estaba pago (vigente o vencido).
   const renewal = listing.payment_status === 'paid' ? 1 : 0;
   const id = Number(
     db
       .prepare(
-        `INSERT INTO payments (user_id, listing_id, plan_id, description, amount, currency, duration_days, featured, method, renewal, invoice_name, invoice_rut, invoice_address)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO payments (user_id, listing_id, plan_id, description, amount, base_amount, exclusive, currency, duration_days, featured, method, renewal, invoice_name, invoice_rut, invoice_address)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        user.id, listing.id, plan.id, description, plan.price, plan.currency, plan.duration_days, plan.featured, m, renewal,
+        user.id, listing.id, plan.id, description, amount, plan.price, ex, plan.currency, plan.duration_days, plan.featured, m, renewal,
         user.business_name || user.name, user.rut || '', user.billing_address || '',
       ).lastInsertRowid,
   );
   if (listing.payment_status !== 'paid') updateListing(db, listing.id, { payment_status: 'unpaid' });
-  if (renewal) notifyRenewal(db, { user, listing, plan, method: m, paymentId: id, baseUrl });
+  if (renewal) notifyRenewal(db, { user, listing, plan: { ...plan, price: amount, name: description.split(' — ')[0] }, method: m, paymentId: id, baseUrl });
 
   if (m === 'demo') {
     applyPayment(db, id, { note: 'Pago de prueba (modo demo)' }, baseUrl);
@@ -154,7 +182,8 @@ async function createCheckout(db, { user, listing, plan, method, baseUrl }) {
   }
 
   // Transferencia: queda pendiente hasta que el administrador la confirme.
+  // Mercado Pago: queda pendiente hasta que el anunciante paga con el Payment Brick y Mercado Pago lo acredita.
   return db.prepare('SELECT * FROM payments WHERE id = ?').get(id);
 }
 
-module.exports = { demoEnabled, availableMethods, transferDetails, applyPayment, createCheckout, addDays };
+module.exports = { demoEnabled, availableMethods, transferDetails, applyPayment, createCheckout, checkoutAmount, addDays };

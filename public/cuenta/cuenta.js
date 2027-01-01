@@ -12,6 +12,7 @@
   let USER = null;
 
   const METHOD_LABEL = {
+    mercadopago: '💳 Mercado Pago: tarjeta de crédito o débito, Abitab o Redpagos (se publica al instante)',
     transfer: '🏦 Transferencia bancaria Itaú (desde Itaú o cualquier banco)',
     demo: '🧪 Pago de prueba (modo demo)',
     free: 'Gratis',
@@ -607,6 +608,8 @@
               <span class="muted" style="font-size:.85rem">${durationLabel(x.duration_days)} de publicación</span></span></label>`,
             )
             .join('')}</div>
+          <label class="method" style="margin-top:14px;align-items:flex-start"><input type="checkbox" name="exclusive" value="1" style="margin-top:4px"> <span><strong>🔒 Exclusividad de rubro</strong> <span class="muted">(+${p.exclusivityPercent || 30} %)</span><br><span class="muted" style="font-weight:400;font-size:.9rem">Durante tu campaña no publicamos avisos de la competencia de tu mismo rubro.</span></span></label>
+          <p class="pay-total" id="pay-total" style="font-size:1.1rem;margin:12px 0 0"></p>
           ${allFree ? '' : `<h2 style="margin-top:18px">Medio de pago</h2>
           <div class="methods">${p.methods.length ? p.methods.map((m, i) => `<label class="method" data-method="${m}"><input type="radio" name="method" value="${m}" ${i === 0 ? 'checked' : ''}> <span>${m === 'transfer' ? esc(METHOD_LABEL.transfer.replace('Itaú', (p.transfer.UYU || p.transfer.USD || {}).bank || 'Itaú')) : METHOD_LABEL[m]}</span></label>`).join('') : '<div class="notice warn">No hay medios de pago configurados todavía. Contactanos.</div>'}</div>`}
           <button class="btn btn-primary" style="width:100%" ${!allFree && !p.methods.length ? 'disabled' : ''}>Continuar</button>
@@ -626,6 +629,17 @@
     };
     $$('input[name="plan_id"]').forEach((r) => r.addEventListener('change', syncMethods));
     syncMethods();
+    const pct = (p.exclusivityPercent || 30) / 100;
+    const syncTotal = () => {
+      const fd = new FormData($('#pay'));
+      const plan = p.plans.find((x) => String(x.id) === fd.get('plan_id'));
+      if (!plan) return;
+      const ex = Boolean(fd.get('exclusive'));
+      const total = ex ? Math.round(plan.price * (1 + pct)) : plan.price;
+      $('#pay-total').innerHTML = `Total a pagar: <strong>${money(total, plan.currency)}</strong>${ex ? ` <span class="muted">(${money(plan.price, plan.currency)} + exclusividad)</span>` : ''}`;
+    };
+    $$('#pay input').forEach((r) => r.addEventListener('change', syncTotal));
+    syncTotal();
     $('#pay').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -633,7 +647,7 @@
       btn.disabled = true;
       btn.textContent = 'Procesando…';
       try {
-        const pay = await api(`/api/account/listings/${l.id}/checkout`, { method: 'POST', json: { plan_id: Number(fd.get('plan_id')), method: fd.get('method') } });
+        const pay = await api(`/api/account/listings/${l.id}/checkout`, { method: 'POST', json: { plan_id: Number(fd.get('plan_id')), method: fd.get('method'), exclusive: Boolean(fd.get('exclusive')) } });
         location.hash = `#/pagos/${pay.id}`;
       } catch (err) {
         toast(err.message);
@@ -653,6 +667,80 @@
           <td>${esc((METHOD_LABEL[p.method] || p.method).split(' (')[0])}</td><td><span class="badge ${PAY_BADGE[p.status]}">${PAY_STATUS[p.status]}</span>${p.method === 'transfer' && p.status === 'pending' ? `<div style="font-size:.8rem">${p.has_receipt ? '📎 Comprobante enviado' : `<a href="#/pagos/${p.id}">✅ Ya transferí: subir comprobante</a>`}</div>` : ''}</td><td style="white-space:nowrap">${fmtDate(p.created_at)}</td></tr>`,
         )
         .join('')}</tbody></table></div>` : '<div class="empty"><p>Todavía no hiciste pagos.</p></div>'}`;
+  }
+
+  // ---------- Mercado Pago: Checkout Bricks (Payment Brick) ----------
+  function loadMpSdk() {
+    if (window.MercadoPago) return Promise.resolve();
+    if (loadMpSdk.p) return loadMpSdk.p;
+    loadMpSdk.p = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://sdk.mercadopago.com/js/v2';
+      sc.onload = resolve;
+      sc.onerror = () => {
+        loadMpSdk.p = null;
+        reject(new Error('No se pudo cargar Mercado Pago. Revisá tu conexión y recargá la página.'));
+      };
+      document.head.appendChild(sc);
+    });
+    return loadMpSdk.p;
+  }
+
+  async function mountPaymentBrick(p) {
+    const box = $('#mp-brick');
+    try {
+      await loadMpSdk();
+    } catch (err) {
+      box.innerHTML = `<div class="notice warn">${esc(err.message)}</div>`;
+      return;
+    }
+    if (!document.body.contains(box)) return;
+    if (window.moBrick) {
+      try {
+        await window.moBrick.unmount();
+      } catch {
+        /* ya desmontado */
+      }
+    }
+    box.innerHTML = '';
+    const mp = new window.MercadoPago(p.mercadopago.publicKey, { locale: 'es-UY' });
+    const bricks = mp.bricks();
+    window.moBrick = await bricks.create('payment', 'mp-brick', {
+      initialization: { amount: p.mercadopago.amount, payer: { email: p.mercadopago.payerEmail } },
+      customization: {
+        paymentMethods: { creditCard: 'all', debitCard: 'all', ticket: 'all', maxInstallments: 12 },
+        visual: { style: { theme: 'default' } },
+      },
+      callbacks: {
+        onReady: () => {},
+        onError: (error) => console.error('Mercado Pago', error),
+        onSubmit: ({ formData }) =>
+          new Promise((resolve, reject) => {
+            api(`/api/account/payments/${p.id}/mercadopago`, { method: 'POST', json: { formData } })
+              .then(async (r) => {
+                resolve();
+                if (r.status === 'approved') {
+                  toast('¡Pago aprobado! Tu aviso ya está publicado.');
+                  return paymentView(p.id);
+                }
+                if (r.status === 'pending' || r.status === 'in_process') {
+                  toast(r.message || 'Pago pendiente de acreditación.');
+                  return paymentView(p.id);
+                }
+                toast(r.message || 'El pago fue rechazado. Probá con otra tarjeta.');
+                const warn = document.createElement('div');
+                warn.className = 'notice warn';
+                warn.textContent = r.message || 'El pago fue rechazado. Probá con otra tarjeta u otro medio.';
+                box.before(warn);
+                mountPaymentBrick(p);
+              })
+              .catch((err) => {
+                toast(err.message);
+                reject(err);
+              });
+          }),
+      },
+    });
   }
 
   async function paymentView(id) {
@@ -693,6 +781,13 @@
           <button class="btn btn-primary" style="width:100%">Enviar comprobante y avisar</button>
         </form>
         <p style="margin-top:14px"><button class="btn btn-danger btn-sm" id="cancel-pay">Cancelar este pago</button> <a class="btn btn-sm" href="#/avisos">Mis avisos</a></p>`;
+    } else if (p.status === 'pending' && p.method === 'mercadopago' && p.mercadopago) {
+      body = `<h1 style="margin-top:0">💳 Pagá con Mercado Pago</h1>
+        <p><strong>${esc(p.description)}</strong><br>Total: <strong>${money(p.amount, p.currency)}</strong></p>
+        ${p.ticket_url ? `<div class="notice">🧾 Tenés un cupón generado. <a href="${esc(p.ticket_url)}" target="_blank" rel="noopener">Ver cupón para pagar en Abitab o Redpagos</a>. Cuando se acredite, tu aviso se publica solo. <button type="button" class="btn btn-sm" id="mp-check">Ya lo pagué</button></div>` : ''}
+        ${p.mercadopago.statusText && !p.ticket_url ? `<div class="notice warn">${esc(p.mercadopago.statusText)}</div>` : ''}
+        <div id="mp-brick" style="text-align:left;min-height:320px"><p class="muted">Cargando Mercado Pago…</p></div>
+        <p style="margin-top:14px"><button class="btn btn-danger btn-sm" id="cancel-pay">Cancelar este pago</button> <a class="btn btn-sm" href="#/avisos">Mis avisos</a></p>`;
     } else if (p.status === 'pending') {
       body = `<div class="big">⏳</div><h1>Esperando la confirmación del pago</h1>
         <p>Te avisamos por email cuando lo confirmemos.</p>
@@ -702,6 +797,14 @@
         ${p.listing ? `<a class="btn btn-primary" href="#/avisos/${p.listing.id}/pagar">Intentar de nuevo</a>` : ''}`;
     }
     view.innerHTML = `<div class="form-page"><div class="empty">${body}</div></div>`;
+    if ($('#mp-brick')) mountPaymentBrick(p);
+    const mpCheck = $('#mp-check');
+    if (mpCheck)
+      mpCheck.addEventListener('click', async () => {
+        const r = await api(`/api/account/payments/${p.id}/mercadopago/check`, { method: 'POST' });
+        if (r.status === 'approved') paymentView(p.id);
+        else toast('Todavía no se acreditó. Puede demorar unos minutos después de pagar.');
+      });
     const cancel = $('#cancel-pay');
     if (cancel)
       cancel.addEventListener('click', async () => {

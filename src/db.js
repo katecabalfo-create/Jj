@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   public_free_posting: '0', // 1 = se permite publicar gratis sin cuenta (formulario anónimo)
   moderation_accounts: '0', // 1 = los avisos pagos de cuentas también se revisan antes de publicarse
   payments_transfer_enabled: '1',
+  payments_mp_enabled: '1', // Mercado Pago (Checkout Bricks) se ofrece si además están MP_ACCESS_TOKEN y MP_PUBLIC_KEY
   // Transferencia bancaria (Itaú). Se ofrece solo si hay al menos una cuenta cargada.
   transfer_bank: 'Itaú',
   transfer_holder: '',
@@ -44,23 +45,37 @@ const DEFAULT_SETTINGS = {
 // Planes de publicación en la web (precios en pesos). Cada plan tiene su versión destacada, que cuesta un 20% más.
 // El aviso queda visible exactamente el tiempo pagado y después se da de baja solo.
 const PLAN_LIST = [
-  ['Individual – solo historias', 1250, 1, '24 horas'],
-  ['Individual completa', 1900, 1, '24 horas'],
-  ['Plan Impulso – 1 semana', 3900, 7, '1 semana'],
-  ['Plan Impulso – 2 semanas', 6900, 14, '2 semanas'],
-  ['Plan Alcance – 1 semana', 5900, 7, '1 semana'],
-  ['Plan Alcance – 2 semanas', 10500, 14, '2 semanas'],
-  ['Plan Presencia Total – 2 semanas', 13900, 14, '2 semanas'],
-  ['Plan Presencia Total – 1 mes', 24900, 30, '1 mes'],
+  // [nombre, precio en pesos, días en la web, qué incluye]
+  ['Solo historias', 1250, 1, 'Publicación en historias. Vence a las 24 horas.'],
+  ['Completa', 1900, 5, 'Feed + historias + canal de difusión. Vence a los 5 días.'],
+  ['Impulso – 1 semana', 3900, 7, '3 publicaciones por semana durante 1 semana.'],
+  ['Impulso – 2 semanas', 6900, 14, '3 publicaciones por semana durante 2 semanas.'],
+  ['Alcance – 1 semana', 5900, 7, '5 publicaciones por semana durante 1 semana.'],
+  ['Alcance – 2 semanas', 10500, 14, '5 publicaciones por semana durante 2 semanas.'],
+  ['Presencia Total – 2 semanas', 13900, 14, 'Publicación diaria durante 2 semanas.'],
+  ['Presencia Total – 1 mes', 24900, 30, 'Publicación diaria durante 1 mes.'],
 ];
 const FEATURED_SURCHARGE = 1.2;
+const FEATURED_NOTE = ' En la web: primero en su sección y en la portada, con distintivo de destacado.';
+/** Recargo de la opción «Exclusividad de rubro»: +30 % del plan elegido, durante la campaña. */
+const EXCLUSIVITY_SURCHARGE = 0.3;
 const DEFAULT_PLANS = ['empresa', 'servicios', 'alquileres'].flatMap((type) =>
-  PLAN_LIST.flatMap(([name, price, days, span]) => [
-    [type, name, `Tu aviso visible durante ${span}.`, price, days, 0],
-    [type, `${name} (destacado)`, `Tu aviso visible durante ${span}, primero en su sección y en la portada, con distintivo de destacado.`, Math.round(price * FEATURED_SURCHARGE), days, 1],
+  PLAN_LIST.flatMap(([name, price, days, desc]) => [
+    [type, name, desc, price, days, 0],
+    [type, `${name} (destacado)`, desc + FEATURED_NOTE, Math.round(price * FEATURED_SURCHARGE), days, 1],
   ]),
 );
-// Planes que venían por defecto antes; si la base todavía tiene solo esos, se reemplazan por los nuevos.
+// Nombres del catálogo anterior: se actualizan una sola vez al catálogo nuevo conservando los ids.
+const V1_PLAN_NAMES = [
+  'Individual – solo historias',
+  'Individual completa',
+  'Plan Impulso – 1 semana',
+  'Plan Impulso – 2 semanas',
+  'Plan Alcance – 1 semana',
+  'Plan Alcance – 2 semanas',
+  'Plan Presencia Total – 2 semanas',
+  'Plan Presencia Total – 1 mes',
+];
 const OLD_DEFAULT_PLAN_NAMES = ['Aviso 30 días', 'Aviso destacado 30 días', 'Servicio 30 días', 'Servicio destacado 30 días', 'Alquiler 30 días', 'Alquiler destacado 30 días'];
 
 function openDb(file) {
@@ -231,7 +246,7 @@ function migrate(db) {
       currency TEXT NOT NULL DEFAULT 'UYU',
       duration_days INTEGER NOT NULL DEFAULT 30,
       featured INTEGER NOT NULL DEFAULT 0,
-      method TEXT NOT NULL CHECK (method IN ('transfer','free','demo')),
+      method TEXT NOT NULL CHECK (method IN ('mercadopago','transfer','free','demo')),
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
       provider_ref TEXT NOT NULL DEFAULT '',
       provider_payment_id TEXT NOT NULL DEFAULT '',
@@ -325,8 +340,54 @@ function migrate(db) {
     DEFAULT_PLANS.forEach((p, i) => ins.run(...p, i));
   }
 
+  // Catálogo v2: renombra los planes del catálogo anterior (Completa pasa a 5 días).
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'plans_catalog' AND value = '2'").get()) {
+    const upd = db.prepare('UPDATE plans SET name = ?, description = ?, price = ?, duration_days = ? WHERE name = ?');
+    V1_PLAN_NAMES.forEach((old, i) => {
+      const [name, price, days, desc] = PLAN_LIST[i];
+      upd.run(name, desc, price, days, old);
+      upd.run(`${name} (destacado)`, desc + FEATURED_NOTE, Math.round(price * FEATURED_SURCHARGE), days, `${old} (destacado)`);
+    });
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('plans_catalog', '2')").run();
+  }
+
+  addColumn(db, 'payments', 'exclusive', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'payments', 'base_amount', 'REAL');
+  addColumn(db, 'payments', 'provider_status', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'payments', 'ticket_url', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'listings', 'exclusive_until', 'TEXT');
+  allowPaymentMethod(db, 'mercadopago');
+
   const insert = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insert.run(k, v);
+}
+
+/**
+ * Las bases creadas antes no aceptan el medio de pago nuevo en su CHECK:
+ * se reconstruye la tabla de pagos con la misma estructura y los mismos datos.
+ */
+function allowPaymentMethod(db, method) {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments'").get();
+  if (!row || row.sql.includes(`'${method}'`)) return;
+  const sql = row.sql
+    .replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?payments"?/i, 'CREATE TABLE payments__new')
+    .replace(/method IN \(/, `method IN ('${method}',`);
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN');
+    db.exec(sql);
+    db.exec('INSERT INTO payments__new SELECT * FROM payments');
+    db.exec('DROP TABLE payments');
+    db.exec('ALTER TABLE payments__new RENAME TO payments');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
 }
 
 function addColumn(db, table, column, def) {
@@ -355,4 +416,4 @@ function token() {
   return crypto.randomBytes(18).toString('base64url');
 }
 
-module.exports = { openDb, getSettings, setSettings, token, DEFAULT_SETTINGS };
+module.exports = { openDb, getSettings, setSettings, token, DEFAULT_SETTINGS, EXCLUSIVITY_SURCHARGE, PLAN_LIST };

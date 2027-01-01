@@ -11,6 +11,8 @@ const { getSettings } = require('./db');
 const { searchListings, validateListing, insertListing, updateListing, IS_VIGENTE, IS_VENCIDO } = require('./listings');
 const { enqueueEmail, smtpConfigured } = require('./notify');
 const payments = require('./payments');
+const mercadopago = require('./mercadopago');
+const { EXCLUSIVITY_SURCHARGE } = require('./db');
 const auth = require('./auth');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -333,6 +335,7 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
     res.json({
       plans: db.prepare('SELECT * FROM plans WHERE account_type = ? AND active = 1 AND price > 0 ORDER BY sort, price').all(req.user.type),
       methods: payments.availableMethods(db),
+      exclusivityPercent: Math.round(EXCLUSIVITY_SURCHARGE * 100),
       transfer: { UYU: payments.transferDetails(db, 'UYU'), USD: payments.transferDetails(db, 'USD') },
     });
   });
@@ -350,7 +353,8 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
       }
       const plan = db.prepare('SELECT * FROM plans WHERE id = ? AND account_type = ? AND active = 1').get(Number(req.body?.plan_id), req.user.type);
       if (!plan) return res.status(400).json({ error: 'Elegí un plan válido.' });
-      const pay = await payments.createCheckout(db, { user: req.user, listing: l, plan, method: req.body?.method, baseUrl: baseUrl(req) });
+      const exclusive = [true, 1, '1', 'on', 'true'].includes(req.body?.exclusive);
+      const pay = await payments.createCheckout(db, { user: req.user, listing: l, plan, method: req.body?.method, exclusive, baseUrl: baseUrl(req) });
       res.status(201).json(publicPayment(pay));
     } catch (err) {
       if (err.status) return res.status(err.status).json({ error: err.message });
@@ -369,7 +373,57 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
     const pay = db.prepare('SELECT * FROM payments WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
     if (!pay) return res.status(404).json({ error: 'Pago no encontrado' });
     const listing = pay.listing_id ? db.prepare('SELECT id, title, status, expires_at, payment_status FROM listings WHERE id = ?').get(pay.listing_id) : null;
-    res.json({ ...publicPayment(pay), listing, transfer: pay.method === 'transfer' ? payments.transferDetails(db, pay.currency) : undefined });
+    res.json({
+      ...publicPayment(pay),
+      listing,
+      transfer: pay.method === 'transfer' ? payments.transferDetails(db, pay.currency) : undefined,
+      mercadopago:
+        pay.method === 'mercadopago' && pay.status === 'pending' && mercadopago.mpConfigured()
+          ? { publicKey: mercadopago.config().publicKey, amount: Number(pay.amount), payerEmail: req.user.email, statusText: mercadopago.detailText((pay.provider_status.split(':')[1]) || '') }
+          : undefined,
+    });
+  });
+
+  // Payment Brick: el navegador manda los datos tokenizados y el servidor crea el pago en Mercado Pago.
+  r.post('/payments/:id/mercadopago', needUser, rateLimiter(20, 60 * 60 * 1000), async (req, res, next) => {
+    try {
+      const pay = db.prepare('SELECT * FROM payments WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
+      if (!pay) return res.status(404).json({ error: 'Pago no encontrado' });
+      if (pay.method !== 'mercadopago' || pay.status !== 'pending') return res.status(400).json({ error: 'Este pago ya no se puede pagar con Mercado Pago.' });
+      if (!mercadopago.mpConfigured()) return res.status(503).json({ error: 'Mercado Pago no está disponible en este momento.' });
+      const formData = (req.body && (req.body.formData || req.body)) || {};
+      if (!formData.payment_method_id) return res.status(400).json({ error: 'Elegí un medio de pago.' });
+      const mp = await mercadopago.createPayment(pay, formData, {
+        notificationUrl: `${baseUrl(req)}/api/mercadopago/webhook?source_news=webhooks`,
+        payerEmail: req.user.email,
+      });
+      const updated = mercadopago.syncFromMp(db, mp, { applyPayment: payments.applyPayment, baseUrl: baseUrl(req) }) || pay;
+      res.json({
+        status: mp.status,
+        status_detail: mp.status_detail,
+        message: mercadopago.detailText(mp.status_detail),
+        ticket_url: updated.ticket_url || '',
+        payment: publicPayment(db.prepare('SELECT * FROM payments WHERE id = ?').get(pay.id)),
+      });
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      next(err);
+    }
+  });
+
+  // Consulta el estado en Mercado Pago (por ejemplo, un cupón de Abitab/Redpagos ya pagado).
+  r.post('/payments/:id/mercadopago/check', needUser, rateLimiter(60, 60 * 60 * 1000), async (req, res, next) => {
+    try {
+      const pay = db.prepare('SELECT * FROM payments WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
+      if (!pay) return res.status(404).json({ error: 'Pago no encontrado' });
+      if (pay.method === 'mercadopago' && pay.status === 'pending' && pay.provider_payment_id && mercadopago.mpConfigured()) {
+        mercadopago.syncFromMp(db, await mercadopago.getPayment(pay.provider_payment_id), { applyPayment: payments.applyPayment, baseUrl: baseUrl(req) });
+      }
+      res.json(publicPayment(db.prepare('SELECT * FROM payments WHERE id = ?').get(pay.id)));
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message });
+      next(err);
+    }
   });
 
   // El anunciante sube el comprobante de la transferencia.

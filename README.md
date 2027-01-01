@@ -46,24 +46,38 @@ Desde su panel cada anunciante puede:
 - Editar, pausar/reactivar, renovar (los días se suman al vencimiento actual) y eliminar.
 - Ver el historial de pagos y editar su perfil, que se muestra en su página pública (`/#/anunciante/ID`) con todos sus avisos.
 
-**Medio de pago:**
+**Medios de pago:**
 
+- **Mercado Pago (Checkout Bricks, pago único)**: el anunciante paga dentro del panel con el *Payment Brick* (tarjeta de crédito, débito, o cupón de Abitab/Redpagos). El servidor crea el pago con el monto guardado en el sitio, nunca con el que manda el navegador, y el aviso **se publica solo** cuando Mercado Pago lo acredita. Los cupones se confirman por la notificación (webhook) o con el botón «Ya lo pagué». Solo se publica si Mercado Pago informa el pago **aprobado** con el **mismo monto y la misma moneda** (la moneda tiene que venir informada). En **Admin → Pagos** el botón **Confirmar** es solo para transferencias: los pagos de Mercado Pago no se pueden aprobar a mano. Si la tarjeta se rechaza, el anunciante puede reintentar con otra. Para activarlo definí en el servidor:
+
+  | Variable | Qué es |
+  |---|---|
+  | `MP_ACCESS_TOKEN` | Access Token de producción de tu aplicación en Mercado Pago Developers (*Tus integraciones → Credenciales*). Nunca se envía al navegador. |
+  | `MP_PUBLIC_KEY` | Public Key de la misma aplicación (la usa el Brick en el navegador). |
+  | `MP_WEBHOOK_SECRET` | **Obligatoria para el webhook**: la clave secreta de *Webhooks*. Se verifica la firma `x-signature` de cada notificación; sin esta variable el webhook responde 503 y no procesa nada. |
+  | `MP_WEBHOOK_TOLERANCE_SECONDS` | Opcional: antigüedad máxima de la firma (`ts`), 300 segundos por defecto. Las notificaciones más viejas se rechazan. |
+
+  En *Tus integraciones → Webhooks* configurá la URL `https://TU-DOMINIO/api/mercadopago/webhook` con el evento **Pagos**. Cada pago también manda esa URL como `notification_url`. Se puede apagar desde **Admin → Ajustes** sin borrar las variables. Para probar, usá las credenciales y tarjetas de prueba de Mercado Pago.
 - **Transferencia bancaria a Itaú**: en **Admin → Ajustes** cargás tu cuenta Itaú en pesos y/o dólares, el tipo de cuenta (caja de ahorro o cuenta corriente), el titular y su RUT o CI. El anunciante ve una ficha con esos datos, el monto exacto y la referencia "Pago N", cada uno con botón **Copiar**. Transfiere desde Itaú o desde cualquier otro banco y **sube el comprobante** (imagen o PDF) desde su panel. Te llega un email, ves el comprobante en **Admin → Pagos**, tocás **Confirmar** y el aviso se publica solo. Los comprobantes se guardan fuera de la carpeta pública (`data/receipts/`) y solo los ven el anunciante y el administrador. La transferencia se ofrece únicamente para los planes cuya moneda tenga una cuenta cargada.
 
 **En el panel de administración** se suman: **Anunciantes** (buscar, verificar con ✔️, suspender o eliminar cuentas), **Pagos** (ingresos, confirmar o rechazar transferencias) y **Planes y precios** (crear o editar planes por tipo de cuenta: precio, moneda, días y si es destacado).
 
-Planes iniciales, iguales para empresas, servicios y alquileres (en pesos):
+Planes iniciales, iguales para empresas, servicios y alquileres (en pesos uruguayos):
 
-| Plan | Duración | Precio | Destacado (+20%) |
-|---|---|---|---|
-| Individual – solo historias | 24 horas | $ 1.250 | $ 1.500 |
-| Individual completa | 24 horas | $ 1.900 | $ 2.280 |
-| Plan Impulso | 1 semana | $ 3.900 | $ 4.680 |
-| Plan Impulso | 2 semanas | $ 6.900 | $ 8.280 |
-| Plan Alcance | 1 semana | $ 5.900 | $ 7.080 |
-| Plan Alcance | 2 semanas | $ 10.500 | $ 12.600 |
-| Plan Presencia Total | 2 semanas | $ 13.900 | $ 16.680 |
-| Plan Presencia Total | 1 mes | $ 24.900 | $ 29.880 |
+| Plan | Qué incluye | Vence | Precio | Destacado (+20%) |
+|---|---|---|---|---|
+| Solo historias | Publicación en historias | 24 horas | $ 1.250 | $ 1.500 |
+| Completa | Feed + historias + canal de difusión | 5 días | $ 1.900 | $ 2.280 |
+| Impulso | 3 publicaciones por semana | 1 semana | $ 3.900 | $ 4.680 |
+| Impulso | 3 publicaciones por semana | 2 semanas | $ 6.900 | $ 8.280 |
+| Alcance | 5 publicaciones por semana | 1 semana | $ 5.900 | $ 7.080 |
+| Alcance | 5 publicaciones por semana | 2 semanas | $ 10.500 | $ 12.600 |
+| Presencia Total | Publicación diaria | 2 semanas | $ 13.900 | $ 16.680 |
+| Presencia Total | Publicación diaria | 1 mes | $ 24.900 | $ 29.880 |
+
+**Exclusividad de rubro** (opcional, al pagar): suma un **30 %** al precio del plan elegido (por ejemplo, Completa: $ 1.900 → $ 2.470) y dura lo mismo que la campaña. En **Admin → Pagos** se marca con 🔒 y te llega un email cuando se confirma, para que no publiques a la competencia de ese rubro mientras dure.
+
+Los planes del catálogo anterior se renombran solos al actualizar (por ejemplo «Individual completa» pasa a «Completa» con 5 días), conservando el historial.
 
 El aviso queda visible exactamente el tiempo pagado, contado desde que se confirma el pago (o desde el vencimiento actual si se renueva antes). Al terminar se da de baja solo, y el destacado también vence con su plan. Cuando un anunciante renueva un aviso, te llega un email al **Email de contacto / administración** (Admin → Configuración) y el pago aparece marcado con 🔁 Renovación en **Pagos**. Los planes se cambian en **Admin → Planes y precios**.
 
@@ -134,6 +148,7 @@ La primera vez se cargan unos avisos de ejemplo para ver el sitio funcionando; b
    | `SEED` | `0` (así arranca sin avisos de ejemplo) |
    | `BASE_URL` | `https://tu-dominio` (ver el paso 5) |
    | `BREVO_API_KEY`, `SMTP_FROM` | envío de emails por la API de Brevo (recomendado en Railway) |
+   | `MP_ACCESS_TOKEN`, `MP_PUBLIC_KEY`, `MP_WEBHOOK_SECRET` | pagos con Mercado Pago (Checkout Bricks) |
    | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | o bien los datos de un servidor SMTP |
 
 5. En **Settings → Networking**, tocá **Generate Domain** para tener una dirección `*.up.railway.app`, o **Custom Domain** para usar tu dominio. Si usás tu dominio, Railway te indica el registro CNAME que tenés que cargar donde lo compraste. Poné esa dirección en `BASE_URL`.
