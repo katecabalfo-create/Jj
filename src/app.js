@@ -244,6 +244,10 @@ function createApp(db, options = {}) {
   app.post('/api/listings', submitLimiter, handleUpload, (req, res) => {
     const body = req.body || {};
     if (body.hp_field) return res.status(201).json({ ok: true, id: 0, status: 'pending' }); // honeypot anti-spam
+    if (auth.currentCandidate(req, db)) {
+      discardUploads(req);
+      return res.status(403).json({ error: 'Tu perfil de postulante es solo para ver ofertas y postularte. No permite publicar avisos.' });
+    }
     if (settings().public_free_posting !== '1') {
       discardUploads(req);
       return res.status(403).json({ error: 'Para publicar creá una cuenta de anunciante.' });

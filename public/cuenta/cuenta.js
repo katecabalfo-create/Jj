@@ -141,6 +141,7 @@
     view.innerHTML = `
       <section class="hero"><h1>Tu cuenta en Maldonado Oportunidades</h1>
         <p>¿Buscás trabajo? Creá tu perfil de postulante. ¿Querés publicar? Creá tu cuenta gratis y gestioná tus avisos desde tu propio panel: pagás solo cuando publicás.</p></section>
+      <div id="cand-note"></div>
       <div class="type-cards">
         <div class="type-card type-card-job"><div class="big">💼</div><h2>Postulantes</h2><p>¿Buscás trabajo? Creá tu perfil gratis, guardá tu CV y postulate a las ofertas con un toque.</p>
           <p style="font-size:.85rem">Secciones: Empleo Maldonado, Empleo resto del país, Empleos públicos</p>
@@ -156,6 +157,13 @@
       </div>
       <p style="text-align:center">¿Ya tenés cuenta? <a href="#/ingresar"><strong>Ingresá a tu panel</strong></a></p>
       ${freeNote}`;
+    fetch('/api/candidato/me')
+      .then((r) => r.json())
+      .then((r) => {
+        if (r.candidate && $('#cand-note'))
+          $('#cand-note').innerHTML = `<div class="notice warn">💼 Entraste con tu perfil de postulante (${esc(r.candidate.email)}): podés ver ofertas y postularte, pero no publicar. <a href="/postulante/">Ir a mi perfil</a>.</div>`;
+      })
+      .catch(() => {});
   }
 
   function loginView(params) {

@@ -270,3 +270,26 @@ test('panel de postulantes: perfil sin datos sensibles, CV guardado, postular co
     cookie = saved;
   }
 });
+
+test('los postulantes no pueden publicar ni crear cuentas de anunciante', async () => {
+  const saved = cookie;
+  cookie = '';
+  try {
+    const reg = await req('POST', '/api/candidato/register', { name: 'Ana Gómez', email: 'ana.postula@example.com', password: 'clave1234', accept_terms: true });
+    cookie = reg.headers.get('set-cookie').split(';')[0];
+    const fd = new FormData();
+    fd.set('category', 'avisos-maldonado');
+    fd.set('title', 'Vendo bicicleta en buen estado');
+    fd.set('description', 'Bicicleta rodado 26 en muy buen estado, poco uso.');
+    fd.set('contact_phone', '099123456');
+    fd.set('accept_terms', 'on');
+    const pub = await req('POST', '/api/listings', fd);
+    assert.equal(pub.status, 403);
+    assert.match(pub.json.error, /postulante/);
+    const adv = await req('POST', '/api/account/register', { type: 'empresa', name: 'Ana', business_name: 'X', email: 'ana.emp@example.com', password: 'clave1234', accept_terms: true });
+    assert.equal(adv.status, 403);
+    assert.equal((await req('GET', '/api/listings?category=empleo-maldonado')).status, 200, 'sí puede ver ofertas');
+  } finally {
+    cookie = saved;
+  }
+});
