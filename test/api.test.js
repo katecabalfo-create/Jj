@@ -127,3 +127,23 @@ test('AdSense: ads.txt e inyección del script', async () => {
   const home = await req('GET', '/');
   assert.match(home.text, /adsbygoogle\.js\?client=ca-pub-1234567890123456/);
 });
+
+test('páginas para buscadores: sitemap, secciones y avisos con contenido y datos estructurados', async () => {
+  const sm = await req('GET', '/sitemap.xml');
+  assert.equal(sm.status, 200);
+  assert.match(sm.text, /\/empleo-maldonado<\/loc>/);
+  const id = sm.text.match(/\/aviso\/(\d+)</)[1];
+  const page = await req('GET', `/aviso/${id}`);
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(page.text, /http-equiv="refresh"/, 'no redirige: Google indexa la página');
+  assert.match(page.text, /<link rel="canonical" href="[^"]+\/aviso\/\d+"/);
+  assert.match(page.text, /application\/ld\+json/);
+  const sec = await req('GET', '/empleo-maldonado');
+  assert.equal(sec.status, 200);
+  assert.match(sec.text, /<h1>[^<]*Empleo Maldonado<\/h1>/);
+  assert.match(sec.text, /JobPosting|ItemList/);
+  assert.equal((await req('GET', '/aviso/999999')).status, 200, 'aviso inexistente lleva al inicio');
+  const home = await req('GET', '/');
+  assert.match(home.text, /"@type":"WebSite"/);
+  assert.match(home.text, /href="\/alquileres"/);
+});

@@ -264,4 +264,4 @@ function expireFeatured(db) {
     .run().changes;
 }
 
-module.exports = { PUBLIC_WHERE, IS_VIGENTE, IS_VENCIDO, expireFeatured, searchListings, getPublicListing, validateListing, insertListing, updateListing, SORTS, FIELDS };
+module.exports = { publicColumns, PUBLIC_WHERE, IS_VIGENTE, IS_VENCIDO, expireFeatured, searchListings, getPublicListing, validateListing, insertListing, updateListing, SORTS, FIELDS };
