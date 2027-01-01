@@ -252,7 +252,7 @@
       location.hash = buildHash('/buscar', { q: new FormData(e.target).get('q').trim() });
     });
 
-    api('/api/listings?categories=empleo-maldonado,empleo-pais&featured=1&sort=recent&pageSize=6')
+    api('/api/listings?categories=empleo-maldonado,empleo-pais,empleo-publico&featured=1&sort=recent&pageSize=6')
       .then((d) => {
         if (!d.items.length) return;
         const box = $('#featured-jobs');
@@ -262,7 +262,7 @@
       })
       .catch(() => {});
 
-    const sections = ['empleo-maldonado', 'empleo-pais', 'alquileres', 'avisos-maldonado', 'eventos', 'noticias'];
+    const sections = ['empleo-maldonado', 'empleo-pais', 'empleo-publico', 'alquileres', 'avisos-maldonado', 'eventos', 'noticias'];
     const results = await Promise.all(
       sections.map((id) => api(`/api/listings?category=${id}&pageSize=3${id === 'eventos' ? '&upcoming=1' : ''}`).catch(() => ({ items: [] }))),
     );

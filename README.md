@@ -6,11 +6,12 @@ Sitio de clasificados para Maldonado y todo Uruguay, pensado para el celular y l
 
 1. 💼 Empleo Maldonado
 2. 🧳 Empleo resto del país
-3. 🏠 Alquileres
-4. 📣 Avisos Maldonado
-5. 📢 Avisos resto del país
-6. 📰 Noticias
-7. 🎉 Eventos
+3. 🏛️ Empleos públicos (llamados y concursos del Estado, en todo el país)
+4. 🏠 Alquileres
+5. 📣 Avisos Maldonado
+6. 📢 Avisos resto del país
+7. 📰 Noticias
+8. 🎉 Eventos
 
 ## Funciones
 
@@ -29,7 +30,7 @@ Además del panel de administración hay un **panel para anunciantes** en `/cuen
 
 | Cuenta | Panel | Puede publicar en |
 |---|---|---|
-| 🏢 Empresas | Panel de Empresas | Empleo Maldonado, Empleo resto del país, Avisos Maldonado, Avisos resto del país, Eventos |
+| 🏢 Empresas | Panel de Empresas | Empleo Maldonado, Empleo resto del país, Empleos públicos, Avisos Maldonado, Avisos resto del país, Eventos |
 | 🛠️ Servicios | Panel de Servicios | Avisos Maldonado, Avisos resto del país |
 | 🏠 Alquileres (propietarios e inmobiliarias) | Panel de Alquileres | Alquileres |
 
