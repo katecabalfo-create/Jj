@@ -14,6 +14,7 @@ const auth = require('./auth');
 const payments = require('./payments');
 const { createAccountRouter, publicAdvertiser, renderReceipt } = require('./account');
 const { createCrm } = require('./crm');
+const { registerSeoRoutes, homeLd, sectionLinks } = require('./seo');
 const { ACCOUNT_TYPES, ACCOUNT_TYPE_IDS } = require('./categories');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -129,6 +130,8 @@ function createApp(db, options = {}) {
     }
     const html = indexTemplate
       .replace('<!--ADSENSE_HEAD-->', head)
+      .replace('<!--SEO_HEAD-->', `<link rel="canonical" href="${escapeHtml(baseUrl(req))}/" />\n    ${homeLd(s, baseUrl(req))}`)
+      .replace('<!--SECTION_LINKS-->', sectionLinks())
       .replaceAll('{{SITE_NAME}}', escapeHtml(s.site_name))
       .replaceAll('{{SITE_TAGLINE}}', escapeHtml(s.site_tagline))
       .replaceAll('{{BASE_URL}}', escapeHtml(baseUrl(req)));
@@ -155,28 +158,15 @@ function createApp(db, options = {}) {
       .prepare(`SELECT l.id, l.updated_at FROM listings l WHERE ${PUBLIC_WHERE} ORDER BY l.id DESC LIMIT 5000`)
       .all();
     const urls = [
-      `<url><loc>${b}/</loc></url>`,
+      `<url><loc>${b}/</loc><changefreq>daily</changefreq></url>`,
+      ...CATEGORIES.map((c) => `<url><loc>${b}/${c.id}</loc><changefreq>daily</changefreq></url>`),
       ...rows.map((r) => `<url><loc>${b}/aviso/${r.id}</loc><lastmod>${r.updated_at.slice(0, 10)}</lastmod></url>`),
     ];
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`);
   });
 
-  // Enlace compartible a un aviso: página con metadatos (para buscadores y redes) que abre la app.
-  app.get('/aviso/:id', (req, res) => {
-    const l = getPublicListing(db, Number(req.params.id));
-    if (!l) return res.redirect('/');
-    const s = settings();
-    const desc = escapeHtml(l.description.slice(0, 200));
-    const img = l.image ? (l.image.startsWith('/') ? baseUrl(req) + l.image : l.image) : '';
-    res.type('html').send(`<!doctype html><html lang="es"><head><meta charset="utf-8">
-<title>${escapeHtml(l.title)} | ${escapeHtml(s.site_name)}</title>
-<meta name="description" content="${desc}">
-<meta property="og:title" content="${escapeHtml(l.title)}"><meta property="og:description" content="${desc}">
-<meta property="og:image" content="${escapeHtml(img || `${baseUrl(req)}/img/og-image.png`)}"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
-<meta http-equiv="refresh" content="0; url=/#/aviso/${l.id}"></head>
-<body><h1>${escapeHtml(l.title)}</h1><p>${escapeHtml(l.description)}</p><a href="/#/aviso/${l.id}">Ver aviso</a></body></html>`);
-  });
+  // Páginas para buscadores: cada aviso (/aviso/:id) y cada sección (/empleo-maldonado, …)
+  registerSeoRoutes(app, db, { settings, baseUrl });
 
   app.use('/uploads', express.static(uploadDir, { maxAge: '30d', fallthrough: false }));
   // Leaflet (mapas) servido desde el propio sitio, sin depender de un CDN.
