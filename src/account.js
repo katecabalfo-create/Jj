@@ -314,7 +314,7 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
   // ---------- Planes y pagos ----------
   r.get('/plans', needUser, (req, res) => {
     res.json({
-      plans: db.prepare('SELECT * FROM plans WHERE account_type = ? AND active = 1 ORDER BY sort, price').all(req.user.type),
+      plans: db.prepare('SELECT * FROM plans WHERE account_type = ? AND active = 1 AND price > 0 ORDER BY sort, price').all(req.user.type),
       methods: payments.availableMethods(db),
       transfer: { UYU: payments.transferDetails(db, 'UYU'), USD: payments.transferDetails(db, 'USD') },
     });

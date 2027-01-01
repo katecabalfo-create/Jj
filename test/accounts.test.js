@@ -330,3 +330,19 @@ test('envío de emails por la API de Brevo', async () => {
   assert.deepEqual(notify.parseFrom('Maldonado Oportunidades <contacto@ejemplo.com>'), { name: 'Maldonado Oportunidades', email: 'contacto@ejemplo.com' });
   assert.deepEqual(notify.parseFrom('contacto@ejemplo.com'), { email: 'contacto@ejemplo.com' });
 });
+
+test('empresas, servicios y alquileres solo publican pagando: no hay planes gratis', async () => {
+  const req = client();
+  await req('POST', '/api/account/register', {
+    type: 'servicios', name: 'Pablo', email: 'pablo@gratis.com', password: 'clave1234', accept_terms: 'on',
+  });
+  const created = await req('POST', '/api/account/listings', listingForm({ category: 'avisos-maldonado' }));
+  assert.equal(created.status, 201);
+  const free = Number(db.prepare("INSERT INTO plans (account_type, name, price, duration_days) VALUES ('servicios', 'Gratis', 0, 7)").run().lastInsertRowid);
+  const plans = (await req('GET', '/api/account/plans')).json.plans;
+  assert.ok(plans.length && plans.every((p) => p.price > 0), 'no se ofrecen planes gratis');
+  const pay = await req('POST', `/api/account/listings/${created.json.id}/checkout`, { plan_id: free, method: 'transfer' });
+  assert.equal(pay.status, 400);
+  assert.equal(db.prepare('SELECT payment_status FROM listings WHERE id = ?').get(created.json.id).payment_status, 'unpaid');
+  assert.equal((await client()('GET', `/api/listings/${created.json.id}`)).status, 404, 'no se ve sin pagar');
+});
