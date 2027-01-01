@@ -12,6 +12,7 @@ const { PUBLIC_WHERE, searchListings, getPublicListing, validateListing, insertL
 const { notifyNewListing, buildDigests, flushOutbox, smtpConfigured, enqueueEmail } = require('./notify');
 const auth = require('./auth');
 const payments = require('./payments');
+const mercadopago = require('./mercadopago');
 const { createAccountRouter, publicAdvertiser, renderReceipt } = require('./account');
 const { createCrm } = require('./crm');
 const { registerSeoRoutes, homeLd, sectionLinks } = require('./seo');
@@ -424,6 +425,8 @@ function createApp(db, options = {}) {
       byStatus, byCategory, views, subs, outbox, last7, smtp: smtpConfigured(), users, revenue, revenue30,
       pendingTransfers, unpaid, pendingReady, demo: payments.demoEnabled(),
       transferReady: payments.availableMethods(db).includes('transfer'),
+      mpConfigured: mercadopago.mpConfigured(),
+      mpReady: payments.availableMethods(db).includes('mercadopago'),
       receiptsToReview: db.prepare("SELECT COUNT(*) n FROM payments WHERE status = 'pending' AND method = 'transfer' AND receipt_file <> ''").get().n,
     });
   });
@@ -597,7 +600,7 @@ function createApp(db, options = {}) {
       where.push('p.status = ?');
       args.push(req.query.status);
     }
-    if (['transfer', 'free', 'demo'].includes(req.query.method)) {
+    if (['mercadopago', 'transfer', 'free', 'demo'].includes(req.query.method)) {
       where.push('p.method = ?');
       args.push(req.query.method);
     }
@@ -710,6 +713,22 @@ function createApp(db, options = {}) {
   app.use('/api/admin/crm', crm.admin);
 
   app.use('/api/admin', admin);
+
+  // Notificaciones de Mercado Pago: se verifica la firma y se consulta el pago a la API antes de publicar.
+  app.post('/api/mercadopago/webhook', express.urlencoded({ extended: false }), async (req, res) => {
+    const type = req.body?.type || req.body?.topic || req.query.type || req.query.topic;
+    const dataId = (req.body?.data && req.body.data.id) || req.query['data.id'] || req.query.id;
+    if (!mercadopago.mpConfigured()) return res.sendStatus(200);
+    if (!mercadopago.validSignature(req, req.query['data.id'] || dataId)) return res.sendStatus(401);
+    if (type !== 'payment' || !dataId) return res.sendStatus(200);
+    try {
+      mercadopago.syncFromMp(db, await mercadopago.getPayment(dataId), { applyPayment: payments.applyPayment, baseUrl: baseUrl(req) });
+      res.sendStatus(200);
+    } catch (err) {
+      console.error('Webhook de Mercado Pago:', err.message);
+      res.sendStatus(500); // Mercado Pago reintenta más tarde
+    }
+  });
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado' }));
   app.get('/cuenta', (req, res) => {

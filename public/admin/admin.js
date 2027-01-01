@@ -52,7 +52,7 @@
   const TYPES = { empresa: '🏢 Empresa', servicios: '🛠️ Servicios', alquileres: '🏠 Alquileres' };
   const PAY = { pending: 'Pendiente', approved: 'Aprobado', rejected: 'Rechazado', cancelled: 'Cancelado' };
   const PAYB = { pending: 'badge-pending', approved: 'badge-approved', rejected: 'badge-rejected', cancelled: '' };
-  const METHOD = { transfer: 'Transferencia Itaú', free: 'Gratis', demo: 'Demo' };
+  const METHOD = { mercadopago: 'Mercado Pago', transfer: 'Transferencia Itaú', free: 'Gratis', demo: 'Demo' };
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${String(cur ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
 
   function parseHash() {
@@ -105,6 +105,7 @@
     }
     view.innerHTML = `
       ${ME.defaultPassword ? '<div class="alert">⚠️ Estás usando la contraseña por defecto. Definí la variable de entorno <code>ADMIN_PASSWORD</code> en el servidor.</div>' : ''}
+      ${!s.mpConfigured ? '<div class="alert">💳 Mercado Pago no está activo: faltan las variables <code>MP_ACCESS_TOKEN</code> y <code>MP_PUBLIC_KEY</code> en el servidor (ver README).</div>' : ''}
       ${!s.transferReady ? '<div class="alert">🏦 La transferencia bancaria no está disponible: cargá tu cuenta Itaú en <a href="#/ajustes">Ajustes</a>.</div>' : ''}
       ${s.receiptsToReview ? `<div class="alert">📎 Hay ${s.receiptsToReview} comprobante(s) de transferencia para revisar. <a href="#/pagos?status=pending&method=transfer">Revisar →</a></div>` : ''}
       ${s.demo ? '<div class="alert">🧪 Modo de pagos de prueba activo (<code>PAYMENTS_DEMO=1</code>). Desactivalo antes de abrir el sitio al público.</div>' : ''}
@@ -415,7 +416,8 @@
           <label class="check"><input type="checkbox" name="moderation" value="1" ${s.moderation === '1' ? 'checked' : ''}> Revisar los avisos anónimos (sin cuenta) antes de publicarlos</label>
         </fieldset>
         <fieldset><legend>💳 Cobros a anunciantes</legend>
-          <p class="muted" style="margin-top:0">Los anunciantes pagan por transferencia bancaria y vos confirmás cada pago en <a href="#/pagos">Pagos</a>. Los precios se editan en <a href="#/planes">Planes y precios</a>.</p>
+          <p class="muted" style="margin-top:0">Los anunciantes pagan con Mercado Pago (tarjeta, Abitab o Redpagos: el aviso se publica solo cuando se acredita) o por transferencia bancaria, que confirmás vos en <a href="#/pagos">Pagos</a>. Los precios se editan en <a href="#/planes">Planes y precios</a>. La exclusividad de rubro suma un 30 % al plan elegido.</p>
+          <label class="check" style="margin-bottom:12px"><input type="checkbox" name="payments_mp_enabled" value="1" ${s.payments_mp_enabled !== '0' ? 'checked' : ''}> Aceptar Mercado Pago (Checkout Bricks). Necesita <code>MP_ACCESS_TOKEN</code> y <code>MP_PUBLIC_KEY</code> en el servidor.</label>
           <label class="check" style="margin-bottom:12px"><input type="checkbox" name="payments_transfer_enabled" value="1" ${s.payments_transfer_enabled === '1' ? 'checked' : ''}> Aceptar transferencia bancaria (se confirma a mano en <a href="#/pagos">Pagos</a>)</label>
           <div class="row-2">
             <div class="field"><label>Banco</label><input name="transfer_bank" value="${esc(s.transfer_bank)}"></div>
@@ -470,7 +472,7 @@
       const body = Object.fromEntries(new FormData(f));
       body.moderation = f.moderation.checked ? '1' : '0';
       body.adsense_enabled = f.adsense_enabled.checked ? '1' : '0';
-      for (const k of ['payments_transfer_enabled', 'moderation_accounts', 'public_free_posting', 'require_email_verification', 'cookie_banner']) body[k] = f[k].checked ? '1' : '0';
+      for (const k of ['payments_mp_enabled', 'payments_transfer_enabled', 'moderation_accounts', 'public_free_posting', 'require_email_verification', 'cookie_banner']) body[k] = f[k].checked ? '1' : '0';
       try {
         await api('/api/admin/settings', { method: 'PUT', json: body });
         toast('Ajustes guardados');
@@ -565,7 +567,7 @@
                   (p) => `<tr>
           <td>${p.id}</td>
           <td><a href="#/usuarios?id=${p.user_id}">${esc(p.business_name || p.name)}</a><div class="muted" style="font-size:.8rem">${esc(p.email)}</div></td>
-          <td>${p.renewal ? '<span class="badge">🔁 Renovación</span> ' : ''}${esc(p.description)}${p.listing_id ? ` <a href="#/avisos/${p.listing_id}" style="font-size:.8rem">(aviso #${p.listing_id})</a>` : ''}${p.note ? `<div class="muted" style="font-size:.8rem">${esc(p.note)}</div>` : ''}${p.receipt_file ? `<div style="font-size:.85rem;margin-top:4px"><a href="/api/admin/payments/${p.id}/receipt" target="_blank">📎 Ver comprobante</a> <span class="muted">(${fmtDate(p.receipt_at)})</span></div>` : p.method === 'transfer' && p.status === 'pending' ? '<div class="muted" style="font-size:.8rem">Sin comprobante todavía</div>' : ''}${p.payer_note ? `<div class="muted" style="font-size:.8rem">💬 ${esc(p.payer_note)}</div>` : ''}</td>
+          <td>${p.renewal ? '<span class="badge">🔁 Renovación</span> ' : ''}${p.exclusive ? '<span class="badge" style="background:var(--accent);color:var(--accent-ink)">🔒 Exclusividad de rubro</span> ' : ''}${esc(p.description)}${p.method === 'mercadopago' && p.provider_payment_id ? `<div class="muted" style="font-size:.8rem">Mercado Pago #${esc(p.provider_payment_id)}${p.provider_status ? ` · ${esc(p.provider_status)}` : ''}</div>` : ''}${p.listing_id ? ` <a href="#/avisos/${p.listing_id}" style="font-size:.8rem">(aviso #${p.listing_id})</a>` : ''}${p.note ? `<div class="muted" style="font-size:.8rem">${esc(p.note)}</div>` : ''}${p.receipt_file ? `<div style="font-size:.85rem;margin-top:4px"><a href="/api/admin/payments/${p.id}/receipt" target="_blank">📎 Ver comprobante</a> <span class="muted">(${fmtDate(p.receipt_at)})</span></div>` : p.method === 'transfer' && p.status === 'pending' ? '<div class="muted" style="font-size:.8rem">Sin comprobante todavía</div>' : ''}${p.payer_note ? `<div class="muted" style="font-size:.8rem">💬 ${esc(p.payer_note)}</div>` : ''}</td>
           <td style="white-space:nowrap"><strong>${money(p.amount, p.currency)}</strong></td>
           <td>${METHOD[p.method]}</td>
           <td><span class="badge ${PAYB[p.status]}">${PAY[p.status]}</span></td>
