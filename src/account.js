@@ -54,6 +54,19 @@ function publicPayment(p) {
 
 const RECEIPT_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' };
 
+/** RUT uruguayo: 12 dígitos con dígito verificador (módulo 11). Se aceptan puntos, guiones y espacios. */
+const normalizeRut = (v) => String(v ?? '').replace(/[\s.\-]/g, '');
+function validRut(v) {
+  const rut = normalizeRut(v);
+  if (!/^\d{12}$/.test(rut)) return false;
+  const weights = [4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const sum = weights.reduce((acc, w, i) => acc + w * Number(rut[i]), 0);
+  const dv = 11 - (sum % 11);
+  if (dv === 10) return true; // combinación que no admite verificación: no se rechaza
+  return (dv === 11 ? 0 : dv) === Number(rut[11]);
+}
+const RUT_ERROR = 'Indicá un RUT válido de 12 dígitos.';
+
 function validateProfile(body, { partial = false } = {}) {
   const errors = {};
   const data = {};
@@ -71,6 +84,7 @@ function validateProfile(body, { partial = false } = {}) {
   if (body.marketing_opt_in !== undefined) data.marketing_opt_in = body.marketing_opt_in === true || body.marketing_opt_in === '1' || body.marketing_opt_in === 'on' ? 1 : 0;
   if ((!partial || body.name !== undefined) && (!data.name || data.name.length < 2)) errors.name = 'Indicá tu nombre.';
   if (data.website && !/^https?:\/\//i.test(data.website)) data.website = `https://${data.website}`;
+  if (data.rut !== undefined) data.rut = normalizeRut(data.rut);
   return { data, errors };
 }
 
@@ -116,6 +130,7 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
     const { data, errors: pErr } = validateProfile(body);
     Object.assign(errors, pErr);
     if (body.type === 'empresa' && !data.business_name) errors.business_name = 'Indicá el nombre de la empresa.';
+    if (body.type === 'empresa' && !validRut(data.rut)) errors.rut = RUT_ERROR;
     if (!errors.email && db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) errors.email = 'Ya existe una cuenta con ese email. Iniciá sesión.';
     if (Object.keys(errors).length) return res.status(400).json({ error: 'Revisá los campos marcados.', fields: errors });
 
@@ -203,6 +218,8 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
 
   r.put('/me', needUser, (req, res) => {
     const { data, errors } = validateProfile(req.body || {}, { partial: true });
+    // En cuentas de empresa el RUT es obligatorio: no se puede borrar ni dejar uno inválido.
+    if (req.user.type === 'empresa' && data.rut !== undefined && !validRut(data.rut)) errors.rut = RUT_ERROR;
     if (Object.keys(errors).length) return res.status(400).json({ error: 'Revisá los campos marcados.', fields: errors });
     const keys = Object.keys(data);
     if (keys.length) db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => data[k]), req.user.id);
@@ -330,6 +347,9 @@ function createAccountRouter(db, { handleUpload, prepareImages, discardUploads, 
       if (l.status === 'rejected') return res.status(400).json({ error: 'El aviso fue rechazado. Editalo para que lo revisemos antes de pagar.' });
       if (!req.user.email_verified && verificationRequired(db)) {
         return res.status(403).json({ error: 'Confirmá tu email para publicar. Te enviamos un enlace a tu correo.', code: 'email_not_verified' });
+      }
+      if (req.user.type === 'empresa' && !validRut(req.user.rut)) {
+        return res.status(400).json({ error: 'Para pagar y publicar, cargá el RUT de la empresa en tu Perfil.', code: 'rut_required' });
       }
       const plan = db.prepare('SELECT * FROM plans WHERE id = ? AND account_type = ? AND active = 1').get(Number(req.body?.plan_id), req.user.type);
       if (!plan) return res.status(400).json({ error: 'Elegí un plan válido.' });
@@ -535,4 +555,4 @@ function publicAdvertiser(u) {
   return { id: u.id, type: u.type, typeLabel: t ? t.label : u.type, name: u.business_name || u.name, verified: Boolean(u.verified) };
 }
 
-module.exports = { createAccountRouter, publicUser, publicAdvertiser, getCategory, dailyViews, renderReceipt };
+module.exports = { validRut, createAccountRouter, publicUser, publicAdvertiser, getCategory, dailyViews, renderReceipt };

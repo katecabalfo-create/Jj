@@ -189,21 +189,21 @@ test('visitas por día y estadísticas del anunciante', async () => {
 
 test('comprobante de pago con datos del cliente y CSV para el contador', async () => {
   const req = client();
-  await register(req, 'factura@example.com', 'empresa', { rut: '211234560018', business_name: 'Hotel =Punta SA', billing_address: 'Gorlero 123' });
+  await register(req, 'factura@example.com', 'empresa', { rut: '211234560019', business_name: 'Hotel =Punta SA', billing_address: 'Gorlero 123' });
   const fd = new FormData();
   for (const [k, v] of Object.entries({ category: 'empleo-maldonado', title: 'Cocinero de temporada', description: 'Hotel busca cocinero con experiencia para la temporada.', contact_phone: '099' })) fd.set(k, v);
   const l = await req('POST', '/api/account/listings', fd);
   const plan = (await req('GET', '/api/account/plans')).json.plans[0];
   const pay = await req('POST', `/api/account/listings/${l.json.id}/checkout`, { plan_id: plan.id, method: 'demo' });
   const row = db.prepare('SELECT * FROM payments WHERE id = ?').get(pay.json.id);
-  assert.equal(row.invoice_rut, '211234560018');
+  assert.equal(row.invoice_rut, '211234560019');
   assert.equal(row.invoice_address, 'Gorlero 123');
 
   const admin = client();
   await admin('POST', '/api/admin/login', { password: 'secreto' });
   const recibo = await req('GET', `/api/account/payments/${pay.json.id}/recibo`);
   assert.equal(recibo.status, 200);
-  assert.match(recibo.text, /211234560018/);
+  assert.match(recibo.text, /211234560019/);
   assert.match(recibo.text, /Gorlero 123/);
   assert.doesNotMatch(recibo.text, /e-factura|CFE/i);
   assert.equal((await client()('GET', `/api/account/payments/${pay.json.id}/recibo`)).status, 401);
@@ -212,7 +212,7 @@ test('comprobante de pago con datos del cliente y CSV para el contador', async (
   db.prepare("UPDATE payments SET method = 'transfer' WHERE id = ?").run(pay.json.id);
   const csv = await admin('GET', `/api/admin/payments.csv?month=${new Date().toISOString().slice(0, 7)}`);
   assert.equal(csv.status, 200);
-  assert.match(csv.text, /"211234560018"/);
+  assert.match(csv.text, /"211234560019"/);
   assert.match(csv.text, /"'Hotel =Punta SA"|"Hotel =Punta SA"/);
   assert.doesNotMatch(csv.text, /e-factura/i);
   assert.equal((await client()('GET', '/api/admin/payments.csv')).status, 401);

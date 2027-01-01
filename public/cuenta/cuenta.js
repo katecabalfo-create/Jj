@@ -198,7 +198,7 @@
       <div class="field"><label>Tipo de cuenta</label><select name="type">${META.accountTypes.map((x) => `<option value="${x.id}" ${x.id === t.id ? 'selected' : ''}>${x.icon} ${esc(x.label)}</option>`).join('')}</select></div>
       <div class="field"><label for="r-name">Tu nombre *</label><input id="r-name" name="name" autocomplete="name" required></div>
       <div class="field"><label for="r-bn">${esc(t.businessLabel)}${t.id === 'empresa' ? ' *' : ''}</label><input id="r-bn" name="business_name" autocomplete="organization"></div>
-      ${t.id === 'empresa' ? '<div class="field"><label for="r-rut">RUT <small>(opcional, para la factura)</small></label><input id="r-rut" name="rut" inputmode="numeric"></div>' : ''}
+      ${t.id === 'empresa' ? '<div class="field"><label for="r-rut">RUT * <small>(12 dígitos)</small></label><input id="r-rut" name="rut" inputmode="numeric" required maxlength="20"></div>' : ''}
       <div class="field"><label for="r-phone">Teléfono / WhatsApp</label><input id="r-phone" name="phone" type="tel" autocomplete="tel"></div>
       <div class="field"><label for="r-email">Email *</label><input id="r-email" name="email" type="email" autocomplete="email" required></div>
       <div class="field"><label for="r-pw">Contraseña * <small>(mínimo 8 caracteres)</small></label><input id="r-pw" name="password" type="password" autocomplete="new-password" required minlength="8"></div>
@@ -581,6 +581,12 @@
       });
       return;
     }
+    if (USER.type === 'empresa' && !/^\d{12}$/.test(String(USER.rut || '').replace(/[\s.\-]/g, ''))) {
+      view.innerHTML = `<div class="form-page"><h1>💳 Pagar y publicar</h1>
+        <div class="panel"><p style="margin-top:0"><strong>Falta el RUT de la empresa.</strong> Es obligatorio para pagar y publicar. Tu aviso <strong>${esc(l.title)}</strong> ya quedó guardado.</p>
+        <p style="margin-bottom:0"><a class="btn btn-primary" href="#/perfil">Cargar RUT en mi perfil</a> <a class="btn" href="#/avisos">Mis avisos</a></p></div></div>`;
+      return;
+    }
     const [st] = listingState(l);
     if (!p.plans.length) {
       view.innerHTML = '<div class="empty" style="margin:20px 0"><p>No hay planes disponibles en este momento. Contactanos.</p></div>';
@@ -923,7 +929,7 @@
         <form id="profile" class="panel" novalidate>
           <div class="field"><label>Nombre</label><input name="name" value="${esc(USER.name)}"></div>
           <div class="field"><label>${esc(t.businessLabel)}</label><input name="business_name" value="${esc(USER.business_name)}"></div>
-          ${USER.type === 'empresa' ? `<div class="field"><label>RUT</label><input name="rut" value="${esc(USER.rut)}"></div>` : ''}
+          ${USER.type === 'empresa' ? `<div class="field"><label>RUT * <small>(12 dígitos)</small></label><input name="rut" inputmode="numeric" required maxlength="20" value="${esc(USER.rut)}"></div>` : ''}
           <div class="row-2">
             <div class="field"><label>Teléfono</label><input name="phone" value="${esc(USER.phone)}"></div>
             <div class="field"><label>Zona</label><select name="location"><option value="">—</option>${allLoc.map((x) => `<option ${x === USER.location ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
