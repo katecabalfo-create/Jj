@@ -137,6 +137,7 @@
 
   // ---------- Vistas sin sesión ----------
   function landingView() {
+    const jobNote = '<p class="notice" style="text-align:center">💼 ¿Buscás trabajo? Tu lugar es el <a href="/postulante/"><strong>perfil de empleo</strong></a>: guardá tu CV y postulate con un toque.</p>';
     const freeNote = META.freePosting ? '<p class="muted" style="text-align:center">¿Solo querés publicar un aviso puntual? <a href="/#/publicar">Publicá sin cuenta</a>.</p>' : '';
     view.innerHTML = `
       <section class="hero"><h1>Publicá en Maldonado Oportunidades</h1>
@@ -151,7 +152,7 @@
           .join('')}
       </div>
       <p style="text-align:center">¿Ya tenés cuenta? <a href="#/ingresar"><strong>Ingresá a tu panel</strong></a></p>
-      ${freeNote}`;
+      ${freeNote}${jobNote}`;
   }
 
   function loginView(params) {

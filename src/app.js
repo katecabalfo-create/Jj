@@ -16,6 +16,7 @@ const { createAccountRouter, publicAdvertiser, renderReceipt } = require('./acco
 const { createCrm } = require('./crm');
 const { registerSeoRoutes, homeLd, sectionLinks } = require('./seo');
 const { registerApplicationRoutes, canApply, applicationsDir } = require('./applications');
+const { createCandidateRouter } = require('./candidates');
 const { ACCOUNT_TYPES, ACCOUNT_TYPE_IDS } = require('./categories');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -151,7 +152,7 @@ function createApp(db, options = {}) {
   });
 
   app.get('/robots.txt', (req, res) => {
-    res.type('text').send(`User-agent: *\nDisallow: /admin/\nDisallow: /api/admin/\nDisallow: /cuenta/\nDisallow: /api/account/\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
+    res.type('text').send(`User-agent: *\nDisallow: /admin/\nDisallow: /api/admin/\nDisallow: /cuenta/\nDisallow: /postulante/\nDisallow: /api/account/\nDisallow: /api/candidato/\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
   });
 
   app.get('/sitemap.xml', (req, res) => {
@@ -289,6 +290,7 @@ function createApp(db, options = {}) {
 
   // ---------- Cuentas de anunciantes ----------
   registerApplicationRoutes(app, db, { baseUrl, rateLimiter, dir: cvDir });
+  app.use('/api/candidato', createCandidateRouter(db, { baseUrl, rateLimiter, dir: cvDir }));
   app.use('/api/account', createAccountRouter(db, { handleUpload, prepareImages, discardUploads, baseUrl, rateLimiter, receiptDir }));
 
   // ---------- Alertas / notificaciones ----------
@@ -710,6 +712,11 @@ function createApp(db, options = {}) {
     if (!req.originalUrl.split('?')[0].endsWith('/')) return res.redirect('/cuenta/');
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(PUBLIC_DIR, 'cuenta', 'index.html'));
+  });
+  app.get('/postulante', (req, res) => {
+    if (!req.originalUrl.split('?')[0].endsWith('/')) return res.redirect('/postulante/');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(PUBLIC_DIR, 'postulante', 'index.html'));
   });
   app.get('/admin', (req, res) => {
     if (!req.originalUrl.split('?')[0].endsWith('/')) return res.redirect('/admin/');

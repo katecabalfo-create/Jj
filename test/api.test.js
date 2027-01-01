@@ -208,3 +208,65 @@ test('postularse a un empleo: el CV le llega por email a la empresa, con respues
   assert.equal((await req('POST', `/api/listings/${rental.id}/apply`, form({ email: 'otra@example.com' }))).status, 404);
   assert.equal((await req('GET', '/api/admin/applications')).status, 401);
 });
+
+test('panel de postulantes: perfil sin datos sensibles, CV guardado, postular con un toque y ver si lo vieron', async () => {
+  const saved = cookie;
+  cookie = '';
+  try {
+    const bad = await req('POST', '/api/candidato/register', { name: 'A', email: 'x', password: '1', accept_terms: false });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.json.fields.email && bad.json.fields.password && bad.json.fields.accept_terms && bad.json.fields.name);
+    const reg = await req('POST', '/api/candidato/register', { name: 'Martín Pérez', email: 'martin@example.com', password: 'clave1234', phone: '099 222 333', accept_terms: true, cedula: '1.234.567-8' });
+    assert.equal(reg.status, 201);
+    const cols = DB.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name);
+    assert.ok(!cols.some((c) => /cedula|documento|birth|nacimiento|address|direccion/i.test(c)), 'no se guardan datos sensibles');
+    cookie = reg.headers.get('set-cookie').split(';')[0];
+    assert.equal((await req('GET', '/api/candidato/me')).json.candidate.email, 'martin@example.com');
+    assert.equal((await req('PUT', '/api/candidato/me', { location: 'Marte' })).status, 400);
+    const upd = await req('PUT', '/api/candidato/me', { wanted: 'Cocinero', location: 'Maldonado', availability: 'Inmediata', about: 'Experiencia en cocina.' });
+    assert.equal(upd.json.candidate.wanted, 'Cocinero');
+
+    const fd = new FormData();
+    fd.set('cv', new Blob(['%PDF-1.4 perfil'], { type: 'application/pdf' }), 'Martin CV.pdf');
+    const cv = await req('POST', '/api/candidato/cv', fd);
+    assert.equal(cv.status, 200);
+    assert.equal(cv.json.candidate.has_cv, true);
+    assert.equal((await req('GET', '/api/candidato/cv')).status, 200);
+
+    const job = DB.prepare("SELECT l.id FROM listings l WHERE category = 'empleo-pais' AND contact_email <> '' LIMIT 1").get();
+    assert.equal((await req('PUT', `/api/candidato/saved/${job.id}`)).json.saved, true);
+    assert.equal((await req('GET', '/api/candidato/saved')).json.length, 1);
+    assert.equal((await req('GET', `/api/candidato/listing/${job.id}`)).json.saved, true);
+
+    const ap = new FormData();
+    ap.set('name', 'Martín Pérez');
+    ap.set('email', 'martin@example.com');
+    ap.set('accept', 'on');
+    ap.set('use_saved_cv', 'on');
+    const res = await req('POST', `/api/listings/${job.id}/apply`, ap);
+    assert.equal(res.status, 201, res.text);
+    const row = DB.prepare('SELECT * FROM applications WHERE id = ?').get(res.json.id);
+    assert.ok(row.candidate_id, 'queda vinculada al perfil');
+    assert.ok(fs.existsSync(path.join(CV_DIR, row.cv_file)));
+    const mail = DB.prepare("SELECT attachments FROM outbox WHERE subject LIKE '%Nuevo postulante: Martín%'").get();
+    assert.equal(JSON.parse(mail.attachments)[0].filename, 'CV-Martin-Perez.pdf');
+
+    let mine = (await req('GET', '/api/candidato/applications')).json;
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].seen_at, null);
+    DB.prepare("UPDATE applications SET seen_at = '2027-01-01T10:00:00Z' WHERE id = ?").run(row.id);
+    mine = (await req('GET', '/api/candidato/applications')).json;
+    assert.ok(mine[0].seen_at, 've que la empresa abrió su CV');
+    assert.equal((await req('GET', `/api/candidato/listing/${job.id}`)).json.applied, true);
+
+    assert.equal((await req('DELETE', '/api/candidato/me', { password: 'mala' })).status, 400);
+    const perfilCv = DB.prepare("SELECT cv_file FROM candidates WHERE email = 'martin@example.com'").get().cv_file;
+    assert.equal((await req('DELETE', '/api/candidato/me', { password: 'clave1234' })).status, 200);
+    assert.equal(DB.prepare("SELECT COUNT(*) n FROM candidates WHERE email = 'martin@example.com'").get().n, 0);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(!fs.existsSync(path.join(CV_DIR, perfilCv)), 'se borra su CV guardado');
+    assert.ok(fs.existsSync(path.join(CV_DIR, row.cv_file)), 'la copia enviada a la empresa sigue disponible para ella');
+  } finally {
+    cookie = saved;
+  }
+});

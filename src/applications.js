@@ -85,10 +85,18 @@ function registerApplicationRoutes(app, db, { baseUrl, rateLimiter, dir }) {
         const fields = {};
         if (name.length < 2) fields.name = 'Escribí tu nombre.';
         if (!EMAIL_RE.test(email)) fields.email = 'Escribí un email válido.';
-        if (!req.file) fields.cv = 'Adjuntá tu CV.';
+        const cand = auth.currentCandidate(req, db);
+        let cvFile = req.file ? req.file.filename : '';
+        if (!cvFile && cand && cand.cv_file && ['on', '1', 'true'].includes(String(b.use_saved_cv)) && fs.existsSync(path.join(dir, cand.cv_file))) {
+          cvFile = `cv-${listing.id}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${path.extname(cand.cv_file)}`;
+          fs.copyFileSync(path.join(dir, cand.cv_file), path.join(dir, cvFile));
+        }
+        const dropCopy = () => !req.file && cvFile && fs.rm(path.join(dir, cvFile), () => {});
+        if (!cvFile) fields.cv = 'Adjuntá tu CV.';
         if (!['on', '1', 'true', true].includes(b.accept)) fields.accept = 'Tenés que aceptar que tus datos se envíen a quien publicó el aviso.';
         if (Object.keys(fields).length) {
           discard(req);
+          dropCopy();
           return res.status(400).json({ error: 'Revisá los campos marcados.', fields });
         }
         const dup = db
@@ -96,15 +104,16 @@ function registerApplicationRoutes(app, db, { baseUrl, rateLimiter, dir }) {
           .get(listing.id, email);
         if (dup) {
           discard(req);
+          dropCopy();
           return res.status(409).json({ error: 'Ya te postulaste a este aviso. Si querés agregar algo, escribile directamente a la empresa.' });
         }
-        const ext = path.extname(req.file.filename);
+        const ext = path.extname(cvFile);
         const safeName = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'postulante';
         const cvName = `CV-${safeName}${ext}`;
         const id = Number(
           db
-            .prepare('INSERT INTO applications (listing_id, owner_id, name, email, phone, message, cv_file, cv_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-            .run(listing.id, listing.user_id || null, name, email, phone, message, req.file.filename, cvName).lastInsertRowid,
+            .prepare('INSERT INTO applications (listing_id, owner_id, candidate_id, name, email, phone, message, cv_file, cv_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(listing.id, listing.user_id || null, cand ? cand.id : null, name, email, phone, message, cvFile, cvName).lastInsertRowid,
         );
         const to = applicationRecipient(db, listing);
         const base = baseUrl(req);
@@ -118,14 +127,16 @@ function registerApplicationRoutes(app, db, { baseUrl, rateLimiter, dir }) {
             (message ? `\nMensaje:\n${message}\n` : '') +
             `\nTe adjuntamos su CV. Si respondés este email, le llega directamente a ${name}.\n` +
             `Ver todos tus postulantes: ${panel}`,
-          { attachments: [{ path: path.join(dir, req.file.filename), filename: cvName }], replyTo: email },
+          { attachments: [{ path: path.join(dir, cvFile), filename: cvName }], replyTo: email },
         );
         enqueueEmail(
           db,
           email,
           `Tu postulación fue enviada: ${listing.title}`,
           `Hola ${name}, enviamos tu postulación y tu CV a ${listing.company || 'quien publicó el aviso'} para "${listing.title}".\n` +
-            `Si les interesa tu perfil, se van a comunicar con vos directamente.\n\nVer el aviso: ${base}/aviso/${listing.id}\n\n¡Mucha suerte!`,
+            `Si les interesa tu perfil, se van a comunicar con vos directamente.\n\nVer el aviso: ${base}/aviso/${listing.id}\n` +
+            (cand ? `Seguí tus postulaciones: ${base}/postulante/#/postulaciones\n` : `¿Te postulás seguido? Creá tu perfil gratis, guardá tu CV y postulate con un toque: ${base}/postulante/\n`) +
+            `\n¡Mucha suerte!`,
         );
         res.status(201).json({ ok: true, id });
       } catch (e) {
@@ -180,6 +191,16 @@ function registerApplicationRoutes(app, db, { baseUrl, rateLimiter, dir }) {
   app.get('/api/admin/applications/:id/cv', auth.requireAdmin, (req, res) => {
     sendCv(res, db.prepare('SELECT * FROM applications WHERE id = ?').get(Number(req.params.id)));
   });
+  app.get('/api/admin/candidates', auth.requireAdmin, (req, res) => {
+    const rows = db
+      .prepare(
+        `SELECT c.id, c.name, c.email, c.phone, c.location, c.wanted, c.availability, c.cv_file <> '' AS has_cv, c.created_at,
+                (SELECT COUNT(*) FROM applications a WHERE a.candidate_id = c.id) AS applications
+         FROM candidates c ORDER BY c.id DESC LIMIT 1000`,
+      )
+      .all();
+    res.json(rows.map((x) => ({ ...x, has_cv: Boolean(x.has_cv) })));
+  });
   app.delete('/api/admin/applications/:id', auth.requireAdmin, (req, res) => {
     remove(db.prepare('SELECT * FROM applications WHERE id = ?').get(Number(req.params.id)), res);
   });
@@ -199,4 +220,4 @@ function applicationsDir() {
   return process.env.APPLICATIONS_DIR || path.join(path.dirname(process.env.DB_FILE || path.join(__dirname, '..', 'data', 'x.db')), 'applications');
 }
 
-module.exports = { registerApplicationRoutes, purgeOldApplications, acceptsApplications, canApply, applicationsDir, RETENTION_DAYS, CV_MAX_MB };
+module.exports = { CV_TYPES, registerApplicationRoutes, purgeOldApplications, acceptsApplications, canApply, applicationsDir, RETENTION_DAYS, CV_MAX_MB };

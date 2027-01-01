@@ -305,6 +305,7 @@
         </div>
         ${c && c.id !== 'noticias' ? `<a class="btn btn-sm" href="#/alertas?cat=${c.id}">🔔 Avisarme de nuevos</a>` : ''}
       </div>
+      ${c && c.id.startsWith('empleo') ? '<a class="notice job-profile-cta" href="/postulante/" style="display:block;text-decoration:none;color:inherit">💼 <strong>¿Buscás trabajo?</strong> Creá tu perfil gratis, guardá tu CV y postulate con un toque. <span style="white-space:nowrap">Crear perfil →</span></a>' : ''}
       <form class="search-bar" id="search-form" role="search">
         <div class="search-input"><input name="q" type="search" value="${esc(params.q || '')}" placeholder="Buscar ${c ? `en ${esc(c.label.toLowerCase())}` : 'por palabra clave'}…" aria-label="Buscar" /></div>
         <button class="btn btn-primary" type="submit">Buscar</button>
@@ -469,6 +470,7 @@
           </dl>
           ${l.advertiser ? `<a class="advertiser" href="#/anunciante/${l.advertiser.id}"><span>Publicado por</span><strong>${esc(l.advertiser.name)}${l.advertiser.verified ? ' <span title="Anunciante verificado">✔️</span>' : ''}</strong><small>Ver todos sus avisos →</small></a>` : ''}
           ${l.can_apply ? `<a class="btn btn-primary apply-cta" href="#apply" id="apply-open" style="width:100%;justify-content:center;margin-bottom:10px;font-size:1.05rem;padding:13px">📄 Postularme con mi CV</a>` : ''}
+          ${l.category.startsWith('empleo') ? '<button class="btn" type="button" id="save-job" style="width:100%;justify-content:center;margin-bottom:10px">⭐ Guardar empleo</button>' : ''}
           <div class="contact-actions">
             ${tel ? `<a class="btn btn-primary" href="tel:${esc(tel)}">📞 Llamar ${esc(l.contact_phone)}</a>` : ''}
             ${wa ? `<a class="btn" href="https://wa.me/${esc(wa)}?text=${encodeURIComponent(`Hola, vi tu aviso "${l.title}" en Maldonado Oportunidades`)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
@@ -493,7 +495,8 @@
         /* cancelado */
       }
     });
-    if (l.can_apply) bindApply(l);
+    if (l.category.startsWith('empleo')) bindCandidate(l);
+    else if (l.can_apply) bindApply(l);
     bindGallery(view);
     if ($('#detail-map')) MO.mapView($('#detail-map'), l.lat, l.lng);
     activateAds(view);
@@ -505,19 +508,74 @@
     return `<section class="panel apply-box" id="apply" style="margin-top:16px" hidden>
       <h2>📄 Postulate a «${esc(l.title)}»</h2>
       <p class="muted" style="margin-top:0">Tus datos y tu CV le llegan directo por email a ${esc(l.company || 'quien publicó el aviso')}. Si les interesa tu perfil, te contactan.</p>
+      <p class="notice" id="apply-profile" style="font-size:.92rem">💼 <a href="/postulante/#/registro?next=${encodeURIComponent(`/#/aviso/${l.id}`)}">Creá tu perfil gratis</a> para guardar tu CV y postularte con un toque la próxima vez. ¿Ya tenés? <a href="/postulante/#/ingresar?next=${encodeURIComponent(`/#/aviso/${l.id}`)}">Ingresá</a>.</p>
       <form id="apply-form" novalidate>
         <div class="row-2">
           <div class="field"><label for="ap-name">Nombre y apellido *</label><input id="ap-name" name="name" maxlength="120" required autocomplete="name"></div>
           <div class="field"><label for="ap-email">Email *</label><input id="ap-email" name="email" type="email" maxlength="160" required autocomplete="email"></div>
         </div>
         <div class="field"><label for="ap-phone">Teléfono / celular</label><input id="ap-phone" name="phone" type="tel" maxlength="40" autocomplete="tel" placeholder="099 123 456"></div>
-        <div class="field"><label for="ap-cv">Tu CV * <small>(PDF, Word o foto · máx. 5 MB)</small></label><input id="ap-cv" name="cv" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></div>
+        <div class="field" id="ap-saved" hidden><label class="check"><input type="checkbox" name="use_saved_cv" value="on" checked> Usar mi CV guardado: <strong id="ap-saved-name"></strong></label></div>
+        <div class="field" id="ap-cv-field"><label for="ap-cv">Tu CV * <small>(PDF, Word o foto · máx. 5 MB)</small></label><input id="ap-cv" name="cv" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></div>
         <div class="field"><label for="ap-msg">Mensaje <small>(opcional: presentate en pocas líneas)</small></label><textarea id="ap-msg" name="message" maxlength="3000" rows="4" placeholder="Hola, me interesa el puesto porque…"></textarea></div>
         <div class="field"><label class="check"><input type="checkbox" name="accept" value="on" required> Acepto que mis datos y mi CV se envíen a quien publicó este aviso.</label></div>
         <input type="text" name="hp_field" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
         <button class="btn btn-primary" style="width:100%">Enviar postulación</button>
       </form>
     </section>`;
+  }
+
+  // Si la persona tiene perfil de postulante: completa el formulario, usa su CV guardado y permite guardar el empleo.
+  async function bindCandidate(l) {
+    if (l.can_apply) bindApply(l);
+    let st = { candidate: null };
+    try {
+      st = await api(`/api/candidato/listing/${l.id}`);
+    } catch {
+      /* sin perfil */
+    }
+    const save = $('#save-job');
+    const cand = st.candidate;
+    const paintSave = () => {
+      save.textContent = st.saved ? '⭐ Guardado' : '☆ Guardar empleo';
+      save.setAttribute('aria-pressed', String(Boolean(st.saved)));
+    };
+    if (save) {
+      paintSave();
+      save.addEventListener('click', async () => {
+        if (!cand) return location.assign(`/postulante/#/registro?next=${encodeURIComponent(`/#/aviso/${l.id}`)}`);
+        try {
+          st.saved = (await api(`/api/candidato/saved/${l.id}`, { method: st.saved ? 'DELETE' : 'PUT' })).saved;
+          paintSave();
+          toast(st.saved ? 'Guardado en tu perfil' : 'Quitado de guardados');
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    }
+    if (!cand || !$('#apply-form')) return;
+    const form = $('#apply-form');
+    $('#apply-profile').innerHTML = `👤 Te postulás como <strong>${esc(cand.name)}</strong>. <a href="/postulante/#/perfil">Editar mi perfil</a>`;
+    if (!form.elements.name.value) form.elements.name.value = cand.name;
+    if (!form.elements.email.value) form.elements.email.value = cand.email;
+    if (!form.elements.phone.value) form.elements.phone.value = cand.phone || '';
+    if (!form.elements.message.value) form.elements.message.value = cand.about || '';
+    if (cand.has_cv) {
+      $('#ap-saved').hidden = false;
+      $('#ap-saved-name').textContent = cand.cv_name;
+      const toggle = () => {
+        const useSaved = form.elements.use_saved_cv.checked;
+        $('#ap-cv-field').hidden = useSaved;
+        form.elements.cv.required = !useSaved;
+      };
+      form.elements.use_saved_cv.addEventListener('change', toggle);
+      toggle();
+    }
+    if (st.applied) {
+      const open = $('#apply-open');
+      open.textContent = '✅ Ya te postulaste · postularme de nuevo';
+      open.classList.remove('btn-primary');
+    }
   }
 
   function bindApply(l) {
@@ -536,10 +594,13 @@
       btn.disabled = true;
       btn.textContent = 'Enviando…';
       try {
-        await api(`/api/listings/${l.id}/apply`, { method: 'POST', body: new FormData(form) });
+        const fd = new FormData(form);
+        if (fd.get('use_saved_cv') && !$('#ap-saved').hidden) fd.delete('cv');
+        else fd.delete('use_saved_cv');
+        await api(`/api/listings/${l.id}/apply`, { method: 'POST', body: fd });
         box.innerHTML = `<div class="empty"><div class="big">✅</div><h2>¡Postulación enviada!</h2>
           <p>Tu CV le llegó a ${esc(l.company || 'quien publicó el aviso')}. Te mandamos una copia por email. ¡Mucha suerte!</p>
-          <a class="btn" href="#/s/${esc(l.category)}">Ver más empleos</a></div>`;
+          <p style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><a class="btn" href="#/s/${esc(l.category)}">Ver más empleos</a><a class="btn" href="/postulante/#/postulaciones">📨 Mis postulaciones</a></p></div>`;
         open.textContent = '✅ Ya te postulaste';
         open.classList.remove('btn-primary');
         toast('¡Postulación enviada!');

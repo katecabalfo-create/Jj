@@ -143,7 +143,45 @@ function requireUser(db) {
   };
 }
 
+// ---------- Cuentas de postulantes (personas que buscan empleo) ----------
+const CAND_COOKIE = 'mo_cand';
+
+function issueCandidateSession(res, cand, secure) {
+  const exp = String(Date.now() + USER_TTL_MS);
+  const payload = `${cand.id}.${exp}.${pwVersion(cand)}`;
+  res.append(
+    'Set-Cookie',
+    `${CAND_COOKIE}=${payload}.${sign(`c:${payload}`)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${USER_TTL_MS / 1000}${secure ? '; Secure' : ''}`,
+  );
+}
+
+function clearCandidateSession(res) {
+  res.append('Set-Cookie', `${CAND_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+}
+
+function currentCandidate(req, db) {
+  const raw = parseCookies(req.headers.cookie)[CAND_COOKIE];
+  if (!raw) return null;
+  const parts = raw.split('.');
+  if (parts.length !== 4) return null;
+  const [id, exp, pwv, sig] = parts;
+  if (!safeEqual(sig, sign(`c:${id}.${exp}.${pwv}`)) || Number(exp) < Date.now()) return null;
+  const cand = db.prepare('SELECT * FROM candidates WHERE id = ?').get(Number(id));
+  if (!cand || pwVersion(cand) !== pwv) return null;
+  return cand;
+}
+
+function requireCandidate(db) {
+  return (req, res, next) => {
+    const cand = currentCandidate(req, db);
+    if (!cand) return res.status(401).json({ error: 'Iniciá sesión para continuar' });
+    req.candidate = cand;
+    next();
+  };
+}
+
 module.exports = {
+  issueCandidateSession, clearCandidateSession, currentCandidate, requireCandidate,
   checkPassword, issueSession, clearSession, isAdmin, requireAdmin, usingDefaultPassword,
   hashPassword, verifyPassword, issueUserSession, clearUserSession, currentUser, requireUser,
 };
