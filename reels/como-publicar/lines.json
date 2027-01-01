@@ -1,0 +1,11 @@
+[
+{"id":"a","text":"¿Tenés un apartamento para alquilar?","voice":"ef_dora","lang":"es","speed":1.02},
+{"id":"b","text":"Publicalo en Maldonado Oportunidades.","voice":"ef_dora","lang":"es","speed":1.02},
+{"id":"c","text":"Primero, creá tu cuenta.","voice":"ef_dora","lang":"es","speed":1.02},
+{"id":"d","text":"Cargá el aviso, con fotos y mapa.","voice":"ef_dora","lang":"es","speed":1.02},
+{"id":"e","text":"Elegí tu plan: desde un día hasta un mes.","voice":"ef_dora","lang":"es","speed":1.02},
+{"id":"f","text":"Hacé la transferencia y subí el comprobante.","voice":"ef_dora","lang":"es","speed":1.02},
+{"id":"g","text":"Confirmamos el pago, y tu aviso queda publicado.","voice":"ef_dora","lang":"es","speed":1.0},
+{"id":"h","text":"Y quien busca, te encuentra.","voice":"ef_dora","lang":"es","speed":0.98},
+{"id":"i","text":"Maldonado Oportunidades. Publicá hoy.","voice":"ef_dora","lang":"es","speed":0.98}
+]

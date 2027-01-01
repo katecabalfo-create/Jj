@@ -1,0 +1,5 @@
+.work/
+*.snaps/
+*.mp4
+work-*/
+*.sheet.jpg

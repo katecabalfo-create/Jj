@@ -1,0 +1,4 @@
+Video: guion, escena, música y sonidos hechos para Maldonado Oportunidades. La música y los sonidos se sintetizan en audio.py.
+engine.js, kit.js y tools/motion_check.mjs: de Lemo-Opuscar, estilo Isometric People Scene (github.com/lemomo-ai/lemo-opuscar), licencia MIT (LICENSE-lemo-opuscar.txt).
+Voz: Kokoro TTS, voz ef_dora (Apache-2.0).
+Tipografía: Newsreader (SIL Open Font License, fonts/OFL-Newsreader.txt).

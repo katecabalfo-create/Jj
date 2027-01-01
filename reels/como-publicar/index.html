@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Cómo publicar un aviso</title>
+<style>
+@font-face{font-family:'Newsreader';src:url('fonts/Newsreader-VF.ttf') format('truetype');font-weight:200 800;}
+html,body{margin:0;background:#EFE6D6;overflow:hidden}canvas{position:absolute;left:0;top:0;display:block;width:100vw;height:100vh}
+</style>
+</head><body><canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+const g = document.getElementById('c').getContext('2d');
+await Promise.all([400, 500, 600, 700].map(w => document.fonts.load(`${w} 40px Newsreader`, 'aáñ¿1')));
+const film = await import('./film.js');
+window.DUR = film.DUR; window.SHOTS = film.SHOTS; window.EV = film.EV; window.TEXTS = film.texts;
+window.render = t => { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; film.render(g, t); };
+window.READY = true;
+</script></body></html>
