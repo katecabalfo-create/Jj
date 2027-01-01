@@ -286,7 +286,7 @@ test('los postulantes no pueden publicar ni crear cuentas de anunciante', async 
     const pub = await req('POST', '/api/listings', fd);
     assert.equal(pub.status, 403);
     assert.match(pub.json.error, /postulante/);
-    const adv = await req('POST', '/api/account/register', { type: 'empresa', name: 'Ana', business_name: 'X', email: 'ana.emp@example.com', password: 'clave1234', accept_terms: true });
+    const adv = await req('POST', '/api/account/register', { type: 'empresa', name: 'Ana', business_name: 'X', rut: '211003420017', email: 'ana.emp@example.com', password: 'clave1234', accept_terms: true });
     assert.equal(adv.status, 403);
     assert.equal((await req('GET', '/api/listings?category=empleo-maldonado')).status, 200, 'sí puede ver ofertas');
   } finally {

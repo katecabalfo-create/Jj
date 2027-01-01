@@ -18,10 +18,10 @@ function assertNear(iso, expectedMs) {
 }
 let base;
 
-function client() {
+function client(ip) {
   const jar = new Map();
   return async function req(method, url, body) {
-    const opts = { method, headers: {} };
+    const opts = { method, headers: ip ? { 'x-forwarded-for': ip } : {} };
     const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
     if (cookie) opts.headers.cookie = cookie;
     if (body instanceof FormData) opts.body = body;
@@ -105,7 +105,7 @@ test('registro, login y permisos por tipo de cuenta', async () => {
 test('empresa: aviso sin pagar no se publica; transferencia confirmada por admin lo publica', async () => {
   const req = client();
   await req('POST', '/api/account/register', {
-    type: 'empresa', name: 'Ana', business_name: 'Logística del Este', email: 'ana@empresa.com', password: 'clave1234', accept_terms: 'on',
+    type: 'empresa', name: 'Ana', business_name: 'Logística del Este', rut: '21.123456.001-9', email: 'ana@empresa.com', password: 'clave1234', accept_terms: 'on',
   });
   const created = await req('POST', '/api/account/listings', listingForm());
   assert.equal(created.status, 201);
@@ -153,7 +153,7 @@ test('empresa: aviso sin pagar no se publica; transferencia confirmada por admin
 
   // Otra empresa no puede ver ni pagar ese aviso
   const other = client();
-  await other('POST', '/api/account/register', { type: 'empresa', name: 'Otro', business_name: 'Otra SA', email: 'otro@empresa.com', password: 'clave1234', accept_terms: true });
+  await other('POST', '/api/account/register', { type: 'empresa', name: 'Otro', business_name: 'Otra SA', rut: '211003420017', email: 'otro@empresa.com', password: 'clave1234', accept_terms: true });
   assert.equal((await other('GET', `/api/account/listings/${id}`)).status, 404);
   assert.equal((await other('GET', `/api/account/payments/${pay.json.id}`)).status, 404);
   assert.equal((await other('GET', `/api/account/payments/${pay.json.id}/receipt`)).status, 404);
@@ -245,7 +245,7 @@ test('publicar sin cuenta está desactivado por defecto', async () => {
 test('planes por semanas con destacado +20% y baja automática al terminar el tiempo pagado', async () => {
   const { expireFeatured } = require('../src/listings');
   const req = client();
-  const reg = await req('POST', '/api/account/register', { type: 'empresa', name: 'Sofía', business_name: 'Parador del Este', email: 'sofia@example.com', password: 'clave1234', accept_terms: true });
+  const reg = await req('POST', '/api/account/register', { type: 'empresa', name: 'Sofía', business_name: 'Parador del Este', rut: '211003420017', email: 'sofia@example.com', password: 'clave1234', accept_terms: true });
   assert.equal(reg.status, 201, JSON.stringify(reg.json));
   const plansRes = await req('GET', '/api/account/plans');
   assert.equal(plansRes.status, 200, JSON.stringify(plansRes.json));
@@ -345,4 +345,43 @@ test('empresas, servicios y alquileres solo publican pagando: no hay planes grat
   assert.equal(pay.status, 400);
   assert.equal(db.prepare('SELECT payment_status FROM listings WHERE id = ?').get(created.json.id).payment_status, 'unpaid');
   assert.equal((await client()('GET', `/api/listings/${created.json.id}`)).status, 404, 'no se ve sin pagar');
+});
+test('empresas: el RUT es obligatorio y válido al registrarse, en el perfil y para pagar', async () => {
+  const { validRut } = require('../src/account');
+  assert.equal(validRut('211003420017'), true);
+  assert.equal(validRut('21.100342.001-7'), true, 'acepta puntos y guiones');
+  assert.equal(validRut('211003420018'), false, 'dígito verificador incorrecto');
+  assert.equal(validRut('2110034200'), false, 'menos de 12 dígitos');
+  assert.equal(validRut(''), false);
+
+  const req = client('203.0.113.70');
+  const base = { type: 'empresa', name: 'Rosa', business_name: 'Rosa SRL', email: 'rosa@rut.example', password: 'clave1234', accept_terms: true };
+  const sin = await req('POST', '/api/account/register', base);
+  assert.equal(sin.status, 400);
+  assert.ok(sin.json.fields.rut, 'sin RUT no se registra');
+  const mal = await req('POST', '/api/account/register', { ...base, rut: '123' });
+  assert.equal(mal.status, 400);
+  assert.ok(mal.json.fields.rut);
+  const ok = await req('POST', '/api/account/register', { ...base, rut: '21.100342.001-7' });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.json.user.rut, '211003420017', 'se guarda solo con dígitos');
+
+  // No se puede borrar ni cambiar por uno inválido desde el perfil
+  assert.equal((await req('PUT', '/api/account/me', { rut: '' })).status, 400);
+  assert.equal((await req('PUT', '/api/account/me', { rut: '211003420018' })).status, 400);
+  assert.equal((await req('PUT', '/api/account/me', { phone: '099 123 456' })).status, 200, 'editar otros datos no exige reenviar el RUT');
+
+  // Otros tipos de cuenta no lo necesitan
+  const alq = await client('203.0.113.71')('POST', '/api/account/register', { ...base, type: 'alquileres', email: 'alq@rut.example' });
+  assert.equal(alq.status, 201);
+
+  // Una empresa vieja sin RUT no puede pagar hasta cargarlo
+  db.prepare("UPDATE users SET rut = '', email_verified = 1 WHERE email = 'rosa@rut.example'").run();
+  const l = await req('POST', '/api/account/listings', listingForm({ category: 'empleo-maldonado', title: 'Recepcionista' }));
+  const plan = (await req('GET', '/api/account/plans')).json.plans[0];
+  const blocked = await req('POST', `/api/account/listings/${l.json.id}/checkout`, { plan_id: plan.id, method: 'transfer' });
+  assert.equal(blocked.status, 400);
+  assert.equal(blocked.json.code, 'rut_required');
+  assert.equal((await req('PUT', '/api/account/me', { rut: '211003420017' })).status, 200);
+  assert.equal((await req('POST', `/api/account/listings/${l.json.id}/checkout`, { plan_id: plan.id, method: 'transfer' })).status, 201);
 });
