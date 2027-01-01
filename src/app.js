@@ -679,7 +679,7 @@ function createApp(db, options = {}) {
     };
     if (!ACCOUNT_TYPE_IDS.includes(data.account_type)) errors.account_type = 'Tipo no válido';
     if (!data.name) errors.name = 'Indicá un nombre';
-    if (!Number.isFinite(data.price) || data.price < 0) errors.price = 'Precio no válido';
+    if (!Number.isFinite(data.price) || data.price <= 0) errors.price = 'El precio tiene que ser mayor a 0: los anunciantes publican solo pagando.';
     if (!Number.isInteger(data.duration_days) || data.duration_days < 1 || data.duration_days > 365) errors.duration_days = 'Entre 1 y 365 días';
     return { data, errors };
   }

@@ -123,9 +123,10 @@ ${next}`,
 }
 
 async function createCheckout(db, { user, listing, plan, method, baseUrl }) {
-  const free = Number(plan.price) === 0;
-  const m = free ? 'free' : method;
-  if (!free && !availableMethods(db).includes(m)) throw Object.assign(new Error('Medio de pago no disponible'), { status: 400 });
+  // Empresas, Servicios y Alquileres publican solo pagando: no hay planes gratis.
+  if (!(Number(plan.price) > 0)) throw Object.assign(new Error('Este plan no está disponible. Elegí un plan pago para publicar.'), { status: 400 });
+  const m = method;
+  if (!availableMethods(db).includes(m)) throw Object.assign(new Error('Medio de pago no disponible'), { status: 400 });
   if (m === 'transfer' && !transferDetails(db, plan.currency)) {
     throw Object.assign(new Error(`No hay una cuenta para transferencias en ${plan.currency === 'USD' ? 'dólares' : 'pesos'}.`), { status: 400 });
   }
@@ -147,8 +148,8 @@ async function createCheckout(db, { user, listing, plan, method, baseUrl }) {
   if (listing.payment_status !== 'paid') updateListing(db, listing.id, { payment_status: 'unpaid' });
   if (renewal) notifyRenewal(db, { user, listing, plan, method: m, paymentId: id, baseUrl });
 
-  if (m === 'free' || m === 'demo') {
-    applyPayment(db, id, { note: m === 'demo' ? 'Pago de prueba (modo demo)' : 'Plan gratuito' }, baseUrl);
+  if (m === 'demo') {
+    applyPayment(db, id, { note: 'Pago de prueba (modo demo)' }, baseUrl);
     return db.prepare('SELECT * FROM payments WHERE id = ?').get(id);
   }
 
