@@ -177,6 +177,34 @@ function migrate(db) {
       sort INTEGER NOT NULL DEFAULT 0
     );
 
+    CREATE TABLE IF NOT EXISTS candidates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      location TEXT NOT NULL DEFAULT '',
+      wanted TEXT NOT NULL DEFAULT '',
+      availability TEXT NOT NULL DEFAULT '',
+      about TEXT NOT NULL DEFAULT '',
+      cv_file TEXT NOT NULL DEFAULT '',
+      cv_name TEXT NOT NULL DEFAULT '',
+      cv_updated_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      last_login_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS candidate_resets (
+      token_hash TEXT PRIMARY KEY,
+      candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS candidate_saved (
+      candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+      listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      PRIMARY KEY (candidate_id, listing_id)
+    );
+
     CREATE TABLE IF NOT EXISTS applications (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
@@ -245,6 +273,7 @@ function migrate(db) {
   addColumn(db, 'outbox', 'unsubscribe_url', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'outbox', 'attachments', "TEXT NOT NULL DEFAULT '[]'");
   addColumn(db, 'outbox', 'reply_to', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'applications', 'candidate_id', 'INTEGER REFERENCES candidates(id) ON DELETE SET NULL');
   db.exec(`
     CREATE TABLE IF NOT EXISTS crm_notes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

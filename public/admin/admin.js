@@ -645,7 +645,7 @@
   // ---------- Router ----------
   // ---------- Postulaciones a empleos ----------
   async function applicantsView() {
-    const rows = await api('/api/admin/applications');
+    const [rows, cands] = await Promise.all([api('/api/admin/applications'), api('/api/admin/candidates')]);
     view.innerHTML = `
       <h1>📄 Postulantes</h1>
       <p class="muted" style="margin-top:0">Todas las postulaciones recibidas desde el sitio. A cada empresa le llegan las de sus avisos por email con el CV; las de los avisos que cargaste vos te llegan a tu email de contacto. Se borran solas a los 180 días.</p>
@@ -662,6 +662,22 @@
                 )
                 .join('')
             : '<tr><td colspan="4" class="muted" style="text-align:center">Todavía no hay postulaciones.</td></tr>'
+        }</tbody>
+      </table></div>
+      <h2 style="margin-top:24px">👤 Perfiles de personas que buscan empleo (${cands.length})</h2>
+      <p class="muted" style="margin-top:0">Se registran en <a href="/postulante/" target="_blank">/postulante</a>. Solo dejan nombre, email y, si quieren, celular, qué buscan y su CV.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Persona</th><th>Busca</th><th>Zona</th><th>CV</th><th>Postulaciones</th><th>Alta</th></tr></thead>
+        <tbody>${
+          cands.length
+            ? cands
+                .map(
+                  (c) => `<tr><td><strong>${esc(c.name)}</strong><div style="font-size:.85rem"><a href="mailto:${esc(c.email)}">${esc(c.email)}</a>${c.phone ? ` · ${esc(c.phone)}` : ''}</div></td>
+            <td>${esc(c.wanted || '—')}${c.availability ? `<div class="muted" style="font-size:.85rem">${esc(c.availability)}</div>` : ''}</td>
+            <td>${esc(c.location || '—')}</td><td>${c.has_cv ? '✅' : '—'}</td><td>${c.applications}</td><td style="white-space:nowrap">${fmtDate(c.created_at)}</td></tr>`,
+                )
+                .join('')
+            : '<tr><td colspan="6" class="muted" style="text-align:center">Todavía no hay perfiles.</td></tr>'
         }</tbody>
       </table></div>`;
     $$('[data-del]').forEach((b) =>

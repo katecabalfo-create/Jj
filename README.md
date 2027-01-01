@@ -15,6 +15,8 @@ Sitio de clasificados para Maldonado y todo Uruguay, pensado para el celular y l
 
 ## Funciones
 
+- **Panel de postulantes** (`/postulante/`): quien busca empleo crea un perfil gratis (nombre, email, celular opcional, qué busca, zona, disponibilidad; sin cédula ni datos sensibles), guarda su CV una vez, se postula con un toque, guarda ofertas y ve si la empresa abrió su CV. Puede borrar su perfil cuando quiera. El admin ve los perfiles en *Postulantes*.
+
 - **Postularse a empleos**: en los avisos de empleo, el botón "📄 Postularme con mi CV" envía nombre, email, teléfono, mensaje y CV (PDF, Word o foto, máx. 5 MB). A la empresa le llega un email con el CV adjunto (al responder, le contesta al postulante) y los ve en *Panel → Postulantes*. El admin ve todas en *Postulantes*. Los CV se guardan fuera de la carpeta pública (`data/applications`, o `APPLICATIONS_DIR`) y se borran a los 180 días.
 
 - **Diseño mobile-first**: pestañas deslizables, filtros en panel inferior, botón flotante "Publicar", botones de llamar/WhatsApp, modo oscuro automático e instalable como app (PWA).
