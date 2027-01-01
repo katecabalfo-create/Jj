@@ -137,12 +137,15 @@
 
   // ---------- Vistas sin sesión ----------
   function landingView() {
-    const jobNote = '<p class="notice" style="text-align:center">💼 ¿Buscás trabajo? Tu lugar es el <a href="/postulante/"><strong>perfil de empleo</strong></a>: guardá tu CV y postulate con un toque.</p>';
     const freeNote = META.freePosting ? '<p class="muted" style="text-align:center">¿Solo querés publicar un aviso puntual? <a href="/#/publicar">Publicá sin cuenta</a>.</p>' : '';
     view.innerHTML = `
-      <section class="hero"><h1>Publicá en Maldonado Oportunidades</h1>
-        <p>Creá tu cuenta gratis, cargá tus avisos y gestionalos desde tu propio panel. Pagás solo cuando publicás.</p></section>
+      <section class="hero"><h1>Tu cuenta en Maldonado Oportunidades</h1>
+        <p>¿Buscás trabajo? Creá tu perfil de postulante. ¿Querés publicar? Creá tu cuenta gratis y gestioná tus avisos desde tu propio panel: pagás solo cuando publicás.</p></section>
       <div class="type-cards">
+        <div class="type-card type-card-job"><div class="big">💼</div><h2>Postulantes</h2><p>¿Buscás trabajo? Creá tu perfil gratis, guardá tu CV y postulate a las ofertas con un toque.</p>
+          <p style="font-size:.85rem">Secciones: Empleo Maldonado, Empleo resto del país, Empleos públicos</p>
+          <a class="btn btn-primary" href="/postulante/#/registro">Crear perfil de postulante</a>
+          <a class="btn btn-ghost btn-sm" href="/postulante/#/ingresar">Ya tengo perfil: ingresar</a></div>
         ${META.accountTypes
           .map(
             (t) => `<div class="type-card"><div class="big">${t.icon}</div><h2>${esc(t.label)}</h2><p>${esc(t.pitch)}</p>
@@ -152,7 +155,7 @@
           .join('')}
       </div>
       <p style="text-align:center">¿Ya tenés cuenta? <a href="#/ingresar"><strong>Ingresá a tu panel</strong></a></p>
-      ${freeNote}${jobNote}`;
+      ${freeNote}`;
   }
 
   function loginView(params) {

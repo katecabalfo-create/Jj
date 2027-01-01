@@ -1,5 +1,7 @@
 .type-cards { display: grid; gap: 12px; margin: 16px 0; }
-@media (min-width: 760px) { .type-cards { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 640px) { .type-cards { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1100px) { .type-cards { grid-template-columns: repeat(4, 1fr); } }
+.type-card-job { border: 2px solid var(--primary); }
 .type-card {
   display: grid; gap: 8px; align-content: start; padding: 18px; border-radius: var(--radius);
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); text-decoration: none; color: inherit;
