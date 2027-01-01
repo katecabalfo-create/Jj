@@ -512,6 +512,26 @@ test('Mercado Pago: webhook exige secreto y firma vigente, moneda obligatoria, n
     assert.equal(db.prepare('SELECT expires_at FROM listings WHERE id = ?').get(a.listingId).expires_at, exp1);
     assert.equal(mails(), 1);
 
+    // 4b) El data.id firmado y procesado es el de la URL: si solo viene en el cuerpo, no se procesa
+    const c = await newMpPayment('Ayudante de cocina para parador');
+    mpPayments.set('9004', { id: 9004, status: 'approved', external_reference: `pago-${c.pay.id}`, transaction_amount: 3900, currency_id: 'UYU' });
+    const tsC = nowSec();
+    const sigNoId = crypto.createHmac('sha256', SECRET).update(`request-id:r-10;ts:${tsC};`).digest('hex');
+    const bodyOnly = await realFetch(`${base}/api/mercadopago/webhook?type=payment`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-signature': `ts=${tsC},v1=${sigNoId}`, 'x-request-id': 'r-10' },
+      body: JSON.stringify({ type: 'payment', data: { id: '9004' } }),
+    });
+    assert.equal(bodyOnly.status, 200);
+    assert.equal(status(c.pay.id), 'pending', 'un id que no está en la URL no se procesa');
+    const otherIdInBody = await realFetch(`${base}/api/mercadopago/webhook?data.id=9004&type=payment`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-signature': `ts=${tsC},v1=${sign('9004', 'r-11', tsC)}`, 'x-request-id': 'r-11' },
+      body: JSON.stringify({ type: 'payment', data: { id: '9001' } }),
+    });
+    assert.equal(otherIdInBody.status, 200);
+    assert.equal(status(c.pay.id), 'approved', 'se usa el id de la URL, que es el firmado');
+
     // 5) Moneda ausente o distinta: no se activa
     const b = await newMpPayment('Bachero para parador');
     mpPayments.set('9002', { id: 9002, status: 'approved', external_reference: `pago-${b.pay.id}`, transaction_amount: 3900 });

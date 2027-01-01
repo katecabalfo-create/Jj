@@ -718,10 +718,11 @@ function createApp(db, options = {}) {
 
   // Notificaciones de Mercado Pago: se verifica la firma y se consulta el pago a la API antes de publicar.
   app.post('/api/mercadopago/webhook', express.urlencoded({ extended: false }), async (req, res) => {
-    const type = req.body?.type || req.body?.topic || req.query.type || req.query.topic;
-    const dataId = (req.body?.data && req.body.data.id) || req.query['data.id'] || req.query.id;
+    const type = req.query.type || req.body?.type;
+    // Según la documentación, el data.id firmado es el de la URL (query params): solo se procesa ese.
+    const dataId = typeof req.query['data.id'] === 'string' ? req.query['data.id'] : '';
     if (!mercadopago.mpConfigured()) return res.sendStatus(200);
-    const sig = mercadopago.checkSignature(req, req.query['data.id'] || dataId);
+    const sig = mercadopago.checkSignature(req, dataId);
     if (!sig.ok) {
       // Sin MP_WEBHOOK_SECRET no se procesa nada: 503 para que Mercado Pago reintente cuando esté configurada.
       if (sig.reason === 'no_secret') {
@@ -732,7 +733,8 @@ function createApp(db, options = {}) {
     }
     if (type !== 'payment' || !dataId) return res.sendStatus(200);
     try {
-      mercadopago.syncFromMp(db, await mercadopago.getPayment(dataId), { applyPayment: payments.applyPayment, baseUrl: baseUrl(req) });
+      // Mercado Pago espera la respuesta en 22 s: la consulta tiene un límite menor.
+      mercadopago.syncFromMp(db, await mercadopago.getPayment(dataId, { timeoutMs: 15000 }), { applyPayment: payments.applyPayment, baseUrl: baseUrl(req) });
       res.sendStatus(200);
     } catch (err) {
       console.error('Webhook de Mercado Pago:', err.message);

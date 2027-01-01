@@ -39,10 +39,10 @@ const STATUS_DETAIL = {
 };
 const detailText = (d) => STATUS_DETAIL[d] || (d ? `El pago no se completó (${d}).` : '');
 
-async function call(method, url, body, idempotencyKey) {
+async function call(method, url, body, idempotencyKey, timeoutMs = 25000) {
   const headers = { Authorization: `Bearer ${config().accessToken}`, 'Content-Type': 'application/json' };
   if (idempotencyKey) headers['X-Idempotency-Key'] = idempotencyKey;
-  const res = await fetch(`${API}${url}`, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(25000) });
+  const res = await fetch(`${API}${url}`, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
   let data = null;
   try {
     data = await res.json();
@@ -86,7 +86,7 @@ function createPayment(pay, formData, { notificationUrl, payerEmail }) {
   return call('POST', '/v1/payments', body, key);
 }
 
-const getPayment = (id) => call('GET', `/v1/payments/${encodeURIComponent(id)}`);
+const getPayment = (id, { timeoutMs } = {}) => call('GET', `/v1/payments/${encodeURIComponent(id)}`, null, null, timeoutMs);
 
 /** Antigüedad máxima aceptada del ts de la firma (segundos). Configurable con MP_WEBHOOK_TOLERANCE_SECONDS. */
 const signatureTolerance = () => {
@@ -97,8 +97,9 @@ const signatureTolerance = () => {
 /**
  * Verifica la firma x-signature de una notificación. Devuelve { ok, reason }.
  * - Sin MP_WEBHOOK_SECRET no se acepta ninguna notificación.
- * - Plantilla firmada: id:<data.id en minúsculas>;request-id:<x-request-id>;ts:<ts>; (se omite lo que no viene).
- * - El ts no puede ser más viejo (ni más futuro) que la tolerancia; se acepta en segundos o en milisegundos.
+ * - Plantilla firmada: id:<data.id de la URL, en minúsculas>;request-id:<x-request-id>;ts:<ts>; (se omite lo que no viene).
+ * - El ts no puede ser más viejo (ni más futuro) que la tolerancia. La documentación lo describe en milisegundos
+ *   pero su ejemplo está en segundos: se aceptan ambos.
  */
 function checkSignature(req, dataId, now = Date.now()) {
   const secret = config().webhookSecret;
