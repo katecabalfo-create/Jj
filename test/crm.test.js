@@ -45,7 +45,7 @@ function client() {
 
 async function advertiser(email, type, extra = {}) {
   const req = client();
-  await req('POST', '/api/account/register', { type, name: `Nombre ${email}`, business_name: `Negocio ${email}`, email, password: 'clave1234', accept_terms: true, ...extra });
+  await req('POST', '/api/account/register', { type, name: `Nombre ${email}`, business_name: `Negocio ${email}`, email, password: 'clave1234', accept_terms: true, ...(type === 'empresa' ? { rut: '211003420017' } : {}), ...extra });
   return req;
 }
 
