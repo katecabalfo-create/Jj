@@ -468,6 +468,7 @@
             <dt>Referencia</dt><dd>#${l.id}</dd>
           </dl>
           ${l.advertiser ? `<a class="advertiser" href="#/anunciante/${l.advertiser.id}"><span>Publicado por</span><strong>${esc(l.advertiser.name)}${l.advertiser.verified ? ' <span title="Anunciante verificado">✔️</span>' : ''}</strong><small>Ver todos sus avisos →</small></a>` : ''}
+          ${l.can_apply ? `<a class="btn btn-primary apply-cta" href="#apply" id="apply-open" style="width:100%;justify-content:center;margin-bottom:10px;font-size:1.05rem;padding:13px">📄 Postularme con mi CV</a>` : ''}
           <div class="contact-actions">
             ${tel ? `<a class="btn btn-primary" href="tel:${esc(tel)}">📞 Llamar ${esc(l.contact_phone)}</a>` : ''}
             ${wa ? `<a class="btn" href="https://wa.me/${esc(wa)}?text=${encodeURIComponent(`Hola, vi tu aviso "${l.title}" en Maldonado Oportunidades`)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
@@ -479,6 +480,7 @@
               <button class="btn btn-sm" id="share" type="button" title="Copiar enlace">🔗 Copiar</button></div></div>
         </aside>
       </div>
+      ${l.can_apply ? applyFormHtml(l) : ''}
       ${l.related && l.related.length ? `<section class="related"><div class="section-head"><h2>Más en ${esc(c.label)}</h2><a href="#/s/${c.id}">Ver todo →</a></div>${gridHtml(l.related.map((r) => ({ ...r, description: '', subtype: '' })))}</section>` : ''}`;
     $('#share').addEventListener('click', async () => {
       try {
@@ -491,10 +493,63 @@
         /* cancelado */
       }
     });
+    if (l.can_apply) bindApply(l);
     bindGallery(view);
     if ($('#detail-map')) MO.mapView($('#detail-map'), l.lat, l.lng);
     activateAds(view);
     window.scrollTo(0, 0);
+  }
+
+  // ---------- Postularse a un empleo ----------
+  function applyFormHtml(l) {
+    return `<section class="panel apply-box" id="apply" style="margin-top:16px" hidden>
+      <h2>📄 Postulate a «${esc(l.title)}»</h2>
+      <p class="muted" style="margin-top:0">Tus datos y tu CV le llegan directo por email a ${esc(l.company || 'quien publicó el aviso')}. Si les interesa tu perfil, te contactan.</p>
+      <form id="apply-form" novalidate>
+        <div class="row-2">
+          <div class="field"><label for="ap-name">Nombre y apellido *</label><input id="ap-name" name="name" maxlength="120" required autocomplete="name"></div>
+          <div class="field"><label for="ap-email">Email *</label><input id="ap-email" name="email" type="email" maxlength="160" required autocomplete="email"></div>
+        </div>
+        <div class="field"><label for="ap-phone">Teléfono / celular</label><input id="ap-phone" name="phone" type="tel" maxlength="40" autocomplete="tel" placeholder="099 123 456"></div>
+        <div class="field"><label for="ap-cv">Tu CV * <small>(PDF, Word o foto · máx. 5 MB)</small></label><input id="ap-cv" name="cv" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></div>
+        <div class="field"><label for="ap-msg">Mensaje <small>(opcional: presentate en pocas líneas)</small></label><textarea id="ap-msg" name="message" maxlength="3000" rows="4" placeholder="Hola, me interesa el puesto porque…"></textarea></div>
+        <div class="field"><label class="check"><input type="checkbox" name="accept" value="on" required> Acepto que mis datos y mi CV se envíen a quien publicó este aviso.</label></div>
+        <input type="text" name="hp_field" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+        <button class="btn btn-primary" style="width:100%">Enviar postulación</button>
+      </form>
+    </section>`;
+  }
+
+  function bindApply(l) {
+    const box = $('#apply');
+    const open = $('#apply-open');
+    open.addEventListener('click', (e) => {
+      e.preventDefault();
+      box.hidden = false;
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => $('#ap-name').focus({ preventScroll: true }), 400);
+    });
+    const form = $('#apply-form');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('button', form);
+      btn.disabled = true;
+      btn.textContent = 'Enviando…';
+      try {
+        await api(`/api/listings/${l.id}/apply`, { method: 'POST', body: new FormData(form) });
+        box.innerHTML = `<div class="empty"><div class="big">✅</div><h2>¡Postulación enviada!</h2>
+          <p>Tu CV le llegó a ${esc(l.company || 'quien publicó el aviso')}. Te mandamos una copia por email. ¡Mucha suerte!</p>
+          <a class="btn" href="#/s/${esc(l.category)}">Ver más empleos</a></div>`;
+        open.textContent = '✅ Ya te postulaste';
+        open.classList.remove('btn-primary');
+        toast('¡Postulación enviada!');
+      } catch (err) {
+        fieldError(form, err.fields);
+        toast(err.message);
+        btn.disabled = false;
+        btn.textContent = 'Enviar postulación';
+      }
+    });
   }
 
   function galleryHtml(images, title) {

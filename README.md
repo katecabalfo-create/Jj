@@ -15,6 +15,8 @@ Sitio de clasificados para Maldonado y todo Uruguay, pensado para el celular y l
 
 ## Funciones
 
+- **Postularse a empleos**: en los avisos de empleo, el botón "📄 Postularme con mi CV" envía nombre, email, teléfono, mensaje y CV (PDF, Word o foto, máx. 5 MB). A la empresa le llega un email con el CV adjunto (al responder, le contesta al postulante) y los ve en *Panel → Postulantes*. El admin ve todas en *Postulantes*. Los CV se guardan fuera de la carpeta pública (`data/applications`, o `APPLICATIONS_DIR`) y se borran a los 180 días.
+
 - **Diseño mobile-first**: pestañas deslizables, filtros en panel inferior, botón flotante "Publicar", botones de llamar/WhatsApp, modo oscuro automático e instalable como app (PWA).
 - **Búsqueda y filtros**: texto libre, ubicación (localidades de Maldonado o departamentos), tipo (tiempo completo, temporada, anual…), rango de precio/sueldo, moneda, fecha de publicación, solo con foto, solo destacados, próximos eventos.
 - **Orden y paginación**: destacados primero, más recientes, más antiguos, precio ↑/↓, más vistos, fecha del evento, título.

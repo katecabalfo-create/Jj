@@ -35,11 +35,15 @@ async function req(method, url, body, headers = {}) {
   return { status: res.status, json, text, headers: res.headers };
 }
 
+let DB;
+let CV_DIR;
 test.before(async () => {
   const db = openDb(':memory:');
+  DB = db;
+  CV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mo-cv-'));
   seedIfEmpty(db);
   setSettings(db, { public_free_posting: '1' });
-  const app = createApp(db, { uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mo-up-')) });
+  const app = createApp(db, { uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mo-up-')), applicationsDir: CV_DIR });
   await new Promise((r) => (server = app.listen(0, r)));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -159,4 +163,48 @@ test('Empleos públicos: solo publica el administrador', async () => {
   const r = await req('POST', '/api/listings', fd);
   assert.equal(r.status, 400);
   assert.ok(r.json.fields.category);
+});
+
+test('postularse a un empleo: el CV le llega por email a la empresa, con respuesta al postulante', async () => {
+  const job = DB.prepare("SELECT id, contact_email FROM listings WHERE category = 'empleo-maldonado' AND contact_email <> '' LIMIT 1").get();
+  const detail = await req('GET', `/api/listings/${job.id}`);
+  assert.equal(detail.json.can_apply, true);
+  const rental = DB.prepare("SELECT id FROM listings WHERE category = 'alquileres' LIMIT 1").get();
+  assert.equal((await req('GET', `/api/listings/${rental.id}`)).json.can_apply, false);
+
+  const form = (extra = {}) => {
+    const fd = new FormData();
+    fd.set('name', 'Lucía Fernández');
+    fd.set('email', 'lucia@example.com');
+    fd.set('phone', '099 111 222');
+    fd.set('message', 'Tengo experiencia en temporada.');
+    fd.set('accept', 'on');
+    fd.set('cv', new Blob(['%PDF-1.4 cv'], { type: 'application/pdf' }), 'mi cv.pdf');
+    for (const [k, v] of Object.entries(extra)) v === null ? fd.delete(k) : fd.set(k, v);
+    return fd;
+  };
+  const noCv = await req('POST', `/api/listings/${job.id}/apply`, form({ cv: null }));
+  assert.equal(noCv.status, 400);
+  assert.ok(noCv.json.fields.cv);
+  const bad = new FormData();
+  bad.set('name', 'X Y');
+  bad.set('email', 'x@example.com');
+  bad.set('accept', 'on');
+  bad.set('cv', new Blob(['hola'], { type: 'text/plain' }), 'cv.txt');
+  assert.equal((await req('POST', `/api/listings/${job.id}/apply`, bad)).status, 400);
+
+  const ok = await req('POST', `/api/listings/${job.id}/apply`, form());
+  assert.equal(ok.status, 201);
+  const mail = DB.prepare("SELECT * FROM outbox WHERE subject LIKE '%Nuevo postulante%' ORDER BY id DESC").get();
+  assert.equal(mail.to_email, job.contact_email);
+  assert.equal(mail.reply_to, 'lucia@example.com');
+  const att = JSON.parse(mail.attachments);
+  assert.equal(att[0].filename, 'CV-Lucia-Fernandez.pdf');
+  assert.ok(fs.existsSync(att[0].path));
+  assert.ok(att[0].path.startsWith(CV_DIR), 'el CV se guarda fuera de la carpeta pública');
+  assert.ok(DB.prepare("SELECT 1 FROM outbox WHERE to_email = 'lucia@example.com' AND subject LIKE 'Tu postulación%'").get());
+
+  assert.equal((await req('POST', `/api/listings/${job.id}/apply`, form())).status, 409, 'no se duplica');
+  assert.equal((await req('POST', `/api/listings/${rental.id}/apply`, form({ email: 'otra@example.com' }))).status, 404);
+  assert.equal((await req('GET', '/api/admin/applications')).status, 401);
 });

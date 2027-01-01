@@ -5,6 +5,7 @@ const { createApp } = require('./src/app');
 const { seedIfEmpty } = require('./src/seed');
 const { buildDigests, flushOutbox, sendExpiryReminders } = require('./src/notify');
 const { expireFeatured } = require('./src/listings');
+const { purgeOldApplications, applicationsDir } = require('./src/applications');
 const { usingDefaultPassword } = require('./src/auth');
 
 const db = openDb();
@@ -26,6 +27,7 @@ expireFeatured(db);
 setInterval(async () => {
   try {
     expireFeatured(db);
+    purgeOldApplications(db, applicationsDir());
     buildDigests(db, baseUrl);
     sendExpiryReminders(db, baseUrl);
     await flushOutbox(db);
