@@ -6,11 +6,12 @@ Sitio de clasificados para Maldonado y todo Uruguay, pensado para el celular y l
 
 1. 💼 Empleo Maldonado
 2. 🧳 Empleo resto del país
-3. 🏠 Alquileres
-4. 📣 Avisos Maldonado
-5. 📢 Avisos resto del país
-6. 📰 Noticias
-7. 🎉 Eventos
+3. 🏛️ Empleos públicos (llamados y concursos del Estado, en todo el país; publica solo el administrador)
+4. 🏠 Alquileres
+5. 📣 Avisos Maldonado
+6. 📢 Avisos resto del país
+7. 📰 Noticias
+8. 🎉 Eventos
 
 ## Funciones
 

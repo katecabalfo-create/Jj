@@ -4,6 +4,7 @@
 const CATEGORIES = [
   { id: 'empleo-maldonado', label: 'Empleo Maldonado', short: 'Empleo MDO', group: 'Ofertas de empleo', region: 'maldonado', subtypes: ['Tiempo completo', 'Medio horario', 'Zafral / temporada', 'Por horas', 'Pasantía'], hasPrice: true, priceLabel: 'Sueldo', icon: '💼' },
   { id: 'empleo-pais', label: 'Empleo resto del país', short: 'Empleo país', group: 'Ofertas de empleo', region: 'pais', subtypes: ['Tiempo completo', 'Medio horario', 'Zafral / temporada', 'Por horas', 'Pasantía'], hasPrice: true, priceLabel: 'Sueldo', icon: '🧳' },
+  { id: 'empleo-publico', label: 'Empleos públicos', short: 'Empleo público', group: 'Ofertas de empleo', region: 'todo', subtypes: ['Concurso', 'Llamado abierto', 'Pasantía / beca', 'Contrato zafral', 'Cargo permanente'], hasPrice: true, priceLabel: 'Sueldo', icon: '🏛️', adminOnly: true },
   { id: 'alquileres', label: 'Alquileres', short: 'Alquileres', group: 'Alquileres', region: 'maldonado', subtypes: ['Anual', 'Temporada', 'Por día / fin de semana', 'Habitación', 'Local comercial'], hasMap: true, hasPrice: true, priceLabel: 'Precio', icon: '🏠' },
   { id: 'avisos-maldonado', label: 'Avisos Maldonado', short: 'Avisos MDO', group: 'Avisos publicitarios', region: 'maldonado', subtypes: ['Servicios', 'Venta', 'Compra', 'Vehículos', 'Inmuebles en venta', 'Otros'], hasPrice: true, priceLabel: 'Precio', icon: '📣' },
   { id: 'avisos-pais', label: 'Avisos resto del país', short: 'Avisos país', group: 'Avisos publicitarios', region: 'pais', subtypes: ['Servicios', 'Venta', 'Compra', 'Vehículos', 'Inmuebles en venta', 'Otros'], hasPrice: true, priceLabel: 'Precio', icon: '📢' },
@@ -69,6 +70,7 @@ function getCategory(id) {
 function locationsFor(categoryId) {
   const cat = getCategory(categoryId);
   if (!cat) return [];
+  if (cat.region === 'todo') return DEPARTMENTS;
   return cat.region === 'pais' ? DEPARTMENTS.filter((d) => d !== 'Maldonado') : MALDONADO_LOCALITIES;
 }
 

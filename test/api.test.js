@@ -147,3 +147,16 @@ test('páginas para buscadores: sitemap, secciones y avisos con contenido y dato
   assert.match(home.text, /"@type":"WebSite"/);
   assert.match(home.text, /href="\/alquileres"/);
 });
+
+test('Empleos públicos: solo publica el administrador', async () => {
+  const { ACCOUNT_TYPES } = require('../src/categories');
+  assert.ok(ACCOUNT_TYPES.every((t) => !t.categories.includes('empleo-publico')));
+  const fd = new FormData();
+  fd.set('category', 'empleo-publico');
+  fd.set('title', 'Llamado de prueba');
+  fd.set('description', 'Descripción suficientemente larga para el llamado de prueba.');
+  fd.set('accept_terms', 'on');
+  const r = await req('POST', '/api/listings', fd);
+  assert.equal(r.status, 400);
+  assert.ok(r.json.fields.category);
+});

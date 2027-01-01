@@ -252,7 +252,7 @@
       location.hash = buildHash('/buscar', { q: new FormData(e.target).get('q').trim() });
     });
 
-    api('/api/listings?categories=empleo-maldonado,empleo-pais&featured=1&sort=recent&pageSize=6')
+    api('/api/listings?categories=empleo-maldonado,empleo-pais,empleo-publico&featured=1&sort=recent&pageSize=6')
       .then((d) => {
         if (!d.items.length) return;
         const box = $('#featured-jobs');
@@ -262,7 +262,7 @@
       })
       .catch(() => {});
 
-    const sections = ['empleo-maldonado', 'empleo-pais', 'alquileres', 'avisos-maldonado', 'eventos', 'noticias'];
+    const sections = ['empleo-maldonado', 'empleo-pais', 'empleo-publico', 'alquileres', 'avisos-maldonado', 'eventos', 'noticias'];
     const results = await Promise.all(
       sections.map((id) => api(`/api/listings?category=${id}&pageSize=3${id === 'eventos' ? '&upcoming=1' : ''}`).catch(() => ({ items: [] }))),
     );
@@ -578,7 +578,7 @@
         <form id="publish-form" class="panel" novalidate>
           <div class="field"><label>Sección *</label>
             <div class="cat-picker" role="radiogroup">
-              ${META.categories.map((c) => `<label class="cat-option"><input type="radio" name="category" value="${c.id}" ${c.id === selected ? 'checked' : ''}><span>${c.icon} ${esc(c.label)}</span></label>`).join('')}
+              ${META.categories.filter((c) => !c.adminOnly).map((c) => `<label class="cat-option"><input type="radio" name="category" value="${c.id}" ${c.id === selected ? 'checked' : ''}><span>${c.icon} ${esc(c.label)}</span></label>`).join('')}
             </div>
           </div>
           <div class="field"><label for="p-title">Título *</label><input id="p-title" name="title" maxlength="140" required placeholder="Ej: Se busca cocinero/a para temporada"></div>

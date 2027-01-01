@@ -235,6 +235,7 @@ function registerSeoRoutes(app, db, { settings, baseUrl }) {
       const intro = {
         'empleo-maldonado': `Ofertas de trabajo en ${where}: empleos de tiempo completo, medio horario, zafrales y de temporada.`,
         'empleo-pais': 'Ofertas de trabajo en Montevideo, Canelones, Rocha y el resto de Uruguay.',
+        'empleo-publico': 'Llamados y concursos para trabajar en el Estado: intendencias, ministerios, entes públicos y pasantías en Maldonado y todo Uruguay.',
         alquileres: `Alquileres anuales y de temporada, habitaciones y locales en ${where}.`,
         'avisos-maldonado': `Servicios, ventas, vehículos y oportunidades en ${where}.`,
         'avisos-pais': 'Servicios, ventas, vehículos y oportunidades en todo Uruguay.',
