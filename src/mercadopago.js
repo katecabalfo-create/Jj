@@ -3,7 +3,8 @@
 // Mercado Pago — pagos únicos con Checkout Bricks (Payment Brick).
 // El navegador tokeniza la tarjeta con la clave pública; el servidor crea el pago con el
 // Access Token y confirma el estado consultando la API (nunca confía en lo que manda el navegador).
-// Variables: MP_ACCESS_TOKEN, MP_PUBLIC_KEY y, opcional, MP_WEBHOOK_SECRET (firma de notificaciones).
+// Variables: MP_ACCESS_TOKEN, MP_PUBLIC_KEY y MP_WEBHOOK_SECRET (obligatoria para aceptar notificaciones).
+// Opcional: MP_WEBHOOK_TOLERANCE_SECONDS (antigüedad máxima de la firma, 300 s por defecto).
 
 const crypto = require('node:crypto');
 
@@ -87,25 +88,41 @@ function createPayment(pay, formData, { notificationUrl, payerEmail }) {
 
 const getPayment = (id) => call('GET', `/v1/payments/${encodeURIComponent(id)}`);
 
+/** Antigüedad máxima aceptada del ts de la firma (segundos). Configurable con MP_WEBHOOK_TOLERANCE_SECONDS. */
+const signatureTolerance = () => {
+  const n = Number(process.env.MP_WEBHOOK_TOLERANCE_SECONDS);
+  return Number.isFinite(n) && n > 0 ? n : 300;
+};
+
 /**
- * Verifica la firma x-signature de las notificaciones (si hay MP_WEBHOOK_SECRET).
- * Plantilla: id:<data.id>;request-id:<x-request-id>;ts:<ts>;
+ * Verifica la firma x-signature de una notificación. Devuelve { ok, reason }.
+ * - Sin MP_WEBHOOK_SECRET no se acepta ninguna notificación.
+ * - Plantilla firmada: id:<data.id en minúsculas>;request-id:<x-request-id>;ts:<ts>; (se omite lo que no viene).
+ * - El ts no puede ser más viejo (ni más futuro) que la tolerancia; se acepta en segundos o en milisegundos.
  */
-function validSignature(req, dataId) {
+function checkSignature(req, dataId, now = Date.now()) {
   const secret = config().webhookSecret;
-  if (!secret) return true;
+  if (!secret) return { ok: false, reason: 'no_secret' };
   const sig = String(req.get('x-signature') || '');
-  const parts = Object.fromEntries(sig.split(',').map((p) => p.trim().split('=').map((x) => x.trim())));
-  if (!parts.ts || !parts.v1) return false;
+  const parts = {};
+  for (const piece of sig.split(',')) {
+    const i = piece.indexOf('=');
+    if (i > 0) parts[piece.slice(0, i).trim()] = piece.slice(i + 1).trim();
+  }
+  if (!parts.ts || !parts.v1 || !/^\d+$/.test(parts.ts)) return { ok: false, reason: 'missing' };
   let manifest = '';
   if (dataId) manifest += `id:${String(dataId).toLowerCase()};`;
   if (req.get('x-request-id')) manifest += `request-id:${req.get('x-request-id')};`;
   manifest += `ts:${parts.ts};`;
   const expected = crypto.createHmac('sha256', secret).update(manifest).digest('hex');
   const a = Buffer.from(expected);
-  const b = Buffer.from(String(parts.v1));
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  const b = Buffer.from(String(parts.v1).toLowerCase());
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false, reason: 'invalid' };
+  const tsMs = parts.ts.length >= 13 ? Number(parts.ts) : Number(parts.ts) * 1000;
+  if (Math.abs(now - tsMs) > signatureTolerance() * 1000) return { ok: false, reason: 'expired' };
+  return { ok: true };
 }
+const validSignature = (req, dataId, now) => checkSignature(req, dataId, now).ok;
 
 /**
  * Aplica el estado de un pago de Mercado Pago a nuestro pago. Confirma solo si coinciden
@@ -120,10 +137,16 @@ function syncFromMp(db, mp, { applyPayment, baseUrl }) {
   db.prepare("UPDATE payments SET provider_payment_id = ?, provider_status = ?, ticket_url = CASE WHEN ? <> '' THEN ? ELSE ticket_url END WHERE id = ?").run(
     String(mp.id), `${mp.status}${mp.status_detail ? `:${mp.status_detail}` : ''}`, ticket, ticket, pay.id,
   );
-  const amountOk = Math.abs(Number(mp.transaction_amount) - Number(pay.amount)) < 0.01 && String(mp.currency_id || pay.currency) === pay.currency;
+  // Monto y moneda tienen que venir informados por Mercado Pago y coincidir con el pago guardado.
+  const amountOk =
+    Number.isFinite(Number(mp.transaction_amount)) &&
+    Math.abs(Number(mp.transaction_amount) - Number(pay.amount)) < 0.01 &&
+    typeof mp.currency_id === 'string' &&
+    mp.currency_id !== '' &&
+    mp.currency_id === pay.currency;
   if (mp.status === 'approved') {
     if (amountOk) applyPayment(db, pay.id, { providerPaymentId: String(mp.id), note: `Mercado Pago #${mp.id}` }, baseUrl);
-    else db.prepare('UPDATE payments SET note = ? WHERE id = ?').run(`Mercado Pago #${mp.id}: el monto pagado no coincide, revisar.`, pay.id);
+    else db.prepare('UPDATE payments SET note = ? WHERE id = ?').run(`Mercado Pago #${mp.id}: el monto o la moneda no coinciden (o faltan), revisar.`, pay.id);
   } else if (['refunded', 'charged_back'].includes(mp.status)) {
     db.prepare('UPDATE payments SET note = ? WHERE id = ?').run(`Mercado Pago #${mp.id}: ${mp.status === 'refunded' ? 'pago devuelto' : 'contracargo'}. Revisar el aviso.`, pay.id);
   }
@@ -131,4 +154,4 @@ function syncFromMp(db, mp, { applyPayment, baseUrl }) {
   return db.prepare('SELECT * FROM payments WHERE id = ?').get(pay.id);
 }
 
-module.exports = { config, mpConfigured, createPayment, getPayment, validSignature, syncFromMp, detailText };
+module.exports = { config, mpConfigured, createPayment, getPayment, checkSignature, validSignature, signatureTolerance, syncFromMp, detailText };

@@ -575,8 +575,10 @@
           <td class="actions">${
             p.status === 'approved' && p.method !== 'demo' && Number(p.amount) > 0
               ? `<a class="btn btn-sm" href="/api/admin/payments/${p.id}/recibo" target="_blank" title="Comprobante de pago">🧾 Comprobante</a>`
-              : p.status === 'pending'
+              : p.status === 'pending' && p.method === 'transfer'
               ? `<button class="btn btn-sm" data-approve="${p.id}" title="Confirmar pago">✅ Confirmar</button> <button class="btn btn-sm" data-reject="${p.id}" title="Rechazar">🚫</button>`
+              : p.status === 'pending' && p.method === 'mercadopago'
+              ? `<span class="muted" style="font-size:.8rem">Se confirma solo al acreditarse</span> <button class="btn btn-sm" data-reject="${p.id}" title="Cancelar">🚫</button>`
               : ''
           }</td></tr>`,
                 )

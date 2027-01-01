@@ -48,13 +48,14 @@ Desde su panel cada anunciante puede:
 
 **Medios de pago:**
 
-- **Mercado Pago (Checkout Bricks, pago único)**: el anunciante paga dentro del panel con el *Payment Brick* (tarjeta de crédito, débito, o cupón de Abitab/Redpagos). El servidor crea el pago con el monto guardado en el sitio, nunca con el que manda el navegador, y el aviso **se publica solo** cuando Mercado Pago lo acredita. Los cupones se confirman por la notificación (webhook) o con el botón «Ya lo pagué». Si la tarjeta se rechaza, el anunciante puede reintentar con otra. Para activarlo definí en el servidor:
+- **Mercado Pago (Checkout Bricks, pago único)**: el anunciante paga dentro del panel con el *Payment Brick* (tarjeta de crédito, débito, o cupón de Abitab/Redpagos). El servidor crea el pago con el monto guardado en el sitio, nunca con el que manda el navegador, y el aviso **se publica solo** cuando Mercado Pago lo acredita. Los cupones se confirman por la notificación (webhook) o con el botón «Ya lo pagué». Solo se publica si Mercado Pago informa el pago **aprobado** con el **mismo monto y la misma moneda** (la moneda tiene que venir informada). En **Admin → Pagos** el botón **Confirmar** es solo para transferencias: los pagos de Mercado Pago no se pueden aprobar a mano. Si la tarjeta se rechaza, el anunciante puede reintentar con otra. Para activarlo definí en el servidor:
 
   | Variable | Qué es |
   |---|---|
   | `MP_ACCESS_TOKEN` | Access Token de producción de tu aplicación en Mercado Pago Developers (*Tus integraciones → Credenciales*). Nunca se envía al navegador. |
   | `MP_PUBLIC_KEY` | Public Key de la misma aplicación (la usa el Brick en el navegador). |
-  | `MP_WEBHOOK_SECRET` | Opcional y recomendado: la clave secreta de *Webhooks*. Si está, se verifica la firma `x-signature` de cada notificación. |
+  | `MP_WEBHOOK_SECRET` | **Obligatoria para el webhook**: la clave secreta de *Webhooks*. Se verifica la firma `x-signature` de cada notificación; sin esta variable el webhook responde 503 y no procesa nada. |
+  | `MP_WEBHOOK_TOLERANCE_SECONDS` | Opcional: antigüedad máxima de la firma (`ts`), 300 segundos por defecto. Las notificaciones más viejas se rechazan. |
 
   En *Tus integraciones → Webhooks* configurá la URL `https://TU-DOMINIO/api/mercadopago/webhook` con el evento **Pagos**. Cada pago también manda esa URL como `notification_url`. Se puede apagar desde **Admin → Ajustes** sin borrar las variables. Para probar, usá las credenciales y tarjetas de prueba de Mercado Pago.
 - **Transferencia bancaria a Itaú**: en **Admin → Ajustes** cargás tu cuenta Itaú en pesos y/o dólares, el tipo de cuenta (caja de ahorro o cuenta corriente), el titular y su RUT o CI. El anunciante ve una ficha con esos datos, el monto exacto y la referencia "Pago N", cada uno con botón **Copiar**. Transfiere desde Itaú o desde cualquier otro banco y **sube el comprobante** (imagen o PDF) desde su panel. Te llega un email, ves el comprobante en **Admin → Pagos**, tocás **Confirmar** y el aviso se publica solo. Los comprobantes se guardan fuera de la carpeta pública (`data/receipts/`) y solo los ven el anunciante y el administrador. La transferencia se ofrece únicamente para los planes cuya moneda tenga una cuenta cargada.

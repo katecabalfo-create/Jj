@@ -617,6 +617,8 @@ function createApp(db, options = {}) {
   admin.post('/payments/:id/approve', (req, res) => {
     const pay = db.prepare('SELECT * FROM payments WHERE id = ?').get(Number(req.params.id));
     if (!pay) return res.status(404).json({ error: 'No encontrado' });
+    // Solo las transferencias se confirman a mano. Mercado Pago se confirma únicamente verificando el pago con su API.
+    if (pay.method !== 'transfer') return res.status(400).json({ error: 'Solo se confirman a mano las transferencias. Los pagos de Mercado Pago se confirman solos cuando Mercado Pago los acredita.' });
     const ok = payments.applyPayment(db, pay.id, { note: String(req.body?.note || 'Confirmado por el administrador').slice(0, 300) }, baseUrl(req));
     res.json({ ok });
   });
@@ -719,7 +721,15 @@ function createApp(db, options = {}) {
     const type = req.body?.type || req.body?.topic || req.query.type || req.query.topic;
     const dataId = (req.body?.data && req.body.data.id) || req.query['data.id'] || req.query.id;
     if (!mercadopago.mpConfigured()) return res.sendStatus(200);
-    if (!mercadopago.validSignature(req, req.query['data.id'] || dataId)) return res.sendStatus(401);
+    const sig = mercadopago.checkSignature(req, req.query['data.id'] || dataId);
+    if (!sig.ok) {
+      // Sin MP_WEBHOOK_SECRET no se procesa nada: 503 para que Mercado Pago reintente cuando esté configurada.
+      if (sig.reason === 'no_secret') {
+        console.error('Webhook de Mercado Pago rechazado: falta MP_WEBHOOK_SECRET en el servidor.');
+        return res.sendStatus(503);
+      }
+      return res.sendStatus(401);
+    }
     if (type !== 'payment' || !dataId) return res.sendStatus(200);
     try {
       mercadopago.syncFromMp(db, await mercadopago.getPayment(dataId), { applyPayment: payments.applyPayment, baseUrl: baseUrl(req) });

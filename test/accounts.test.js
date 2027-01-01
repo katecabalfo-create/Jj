@@ -441,3 +441,108 @@ test('Mercado Pago (Checkout Bricks): pago único con exclusividad de rubro, rec
     delete process.env.MP_WEBHOOK_SECRET;
   }
 });
+
+test('Mercado Pago: webhook exige secreto y firma vigente, moneda obligatoria, notificaciones repetidas y Confirmar solo para transferencias', async () => {
+  const crypto = require('node:crypto');
+  const realFetch = globalThis.fetch;
+  const mpPayments = new Map(); // respuestas simuladas de GET /v1/payments/:id
+  let createReply = null;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (!u.startsWith('https://api.mercadopago.com')) return realFetch(url, opts);
+    const m = /\/v1\/payments\/(\w+)$/.exec(u);
+    const body = m ? mpPayments.get(m[1]) : createReply();
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  process.env.MP_ACCESS_TOKEN = 'TEST-token';
+  process.env.MP_PUBLIC_KEY = 'TEST-public';
+  delete process.env.MP_WEBHOOK_SECRET;
+  const SECRET = 'clave-de-prueba';
+  const sign = (dataId, reqId, ts) => crypto.createHmac('sha256', SECRET).update(`id:${dataId};request-id:${reqId};ts:${ts};`).digest('hex');
+  const hook = (dataId, headers = {}) =>
+    realFetch(`${base}/api/mercadopago/webhook?data.id=${dataId}&type=payment`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ type: 'payment', action: 'payment.updated', data: { id: String(dataId) } }),
+    });
+  const signed = (dataId, reqId, ts) => hook(dataId, { 'x-signature': `ts=${ts},v1=${sign(dataId, reqId, ts)}`, 'x-request-id': reqId });
+  const nowSec = () => String(Math.floor(Date.now() / 1000));
+  const status = (id) => db.prepare('SELECT status FROM payments WHERE id = ?').get(id).status;
+  try {
+    db.prepare("INSERT INTO users (type, email, password_hash, name, business_name, email_verified) VALUES ('empresa', 'marta@mp.example', ?, 'Marta', 'Parador Sur', 1)").run(require('../src/auth').hashPassword('clave1234'));
+    const req = client();
+    assert.equal((await req('POST', '/api/account/login', { email: 'marta@mp.example', password: 'clave1234' })).status, 200);
+    const plans = (await req('GET', '/api/account/plans')).json.plans;
+    const impulso = plans.find((x) => x.name === 'Impulso – 1 semana');
+    const newMpPayment = async (title) => {
+      const l = await req('POST', '/api/account/listings', listingForm({ category: 'empleo-maldonado', title }));
+      const pay = (await req('POST', `/api/account/listings/${l.json.id}/checkout`, { plan_id: impulso.id, method: 'mercadopago' })).json;
+      assert.equal(pay.status, 'pending');
+      return { listingId: l.json.id, pay };
+    };
+
+    // 1) Sin MP_WEBHOOK_SECRET el webhook se rechaza y no activa nada
+    const a = await newMpPayment('Mozo para parador');
+    mpPayments.set('9001', { id: 9001, status: 'approved', external_reference: `pago-${a.pay.id}`, transaction_amount: 3900, currency_id: 'UYU' });
+    assert.equal((await hook('9001')).status, 503);
+    assert.equal((await signed('9001', 'r-1', nowSec())).status, 503, 'aunque venga firmada, sin secreto no se procesa');
+    assert.equal(status(a.pay.id), 'pending');
+    assert.equal((await client()('GET', `/api/listings/${a.listingId}`)).status, 404);
+
+    process.env.MP_WEBHOOK_SECRET = SECRET;
+    // 2) Firma inválida, ausente, vieja o del futuro: 401
+    assert.equal((await hook('9001')).status, 401, 'sin firma');
+    assert.equal((await hook('9001', { 'x-signature': `ts=${nowSec()},v1=${'0'.repeat(64)}`, 'x-request-id': 'r-2' })).status, 401, 'firma inválida');
+    assert.equal((await signed('9001', 'r-3', String(Math.floor(Date.now() / 1000) - 600))).status, 401, 'ts de hace 10 minutos');
+    assert.equal((await signed('9001', 'r-4', String(Math.floor(Date.now() / 1000) + 600))).status, 401, 'ts 10 minutos en el futuro');
+    assert.equal(status(a.pay.id), 'pending');
+
+    // 3) Pago legítimo aprobado con firma vigente (ts en segundos): se publica
+    assert.equal((await signed('9001', 'r-5', nowSec())).status, 200);
+    assert.equal(status(a.pay.id), 'approved');
+    assert.equal((await client()('GET', `/api/listings/${a.listingId}`)).status, 200);
+    const exp1 = db.prepare('SELECT expires_at FROM listings WHERE id = ?').get(a.listingId).expires_at;
+    assertNear(exp1, Date.now() + 7 * 86400000);
+    const mails = () => db.prepare("SELECT COUNT(*) n FROM outbox WHERE to_email = 'marta@mp.example' AND subject LIKE 'Pago confirmado%'").get().n;
+    assert.equal(mails(), 1);
+
+    // 4) Notificaciones repetidas (reintentos de Mercado Pago, ts en milisegundos): 200, sin sumar días ni duplicar emails
+    assert.equal((await signed('9001', 'r-6', String(Date.now()))).status, 200);
+    assert.equal((await signed('9001', 'r-7', nowSec())).status, 200);
+    assert.equal(db.prepare('SELECT expires_at FROM listings WHERE id = ?').get(a.listingId).expires_at, exp1);
+    assert.equal(mails(), 1);
+
+    // 5) Moneda ausente o distinta: no se activa
+    const b = await newMpPayment('Bachero para parador');
+    mpPayments.set('9002', { id: 9002, status: 'approved', external_reference: `pago-${b.pay.id}`, transaction_amount: 3900 });
+    assert.equal((await signed('9002', 'r-8', nowSec())).status, 200);
+    assert.equal(status(b.pay.id), 'pending', 'sin currency_id no se publica');
+    mpPayments.set('9002', { id: 9002, status: 'approved', external_reference: `pago-${b.pay.id}`, transaction_amount: 3900, currency_id: 'USD' });
+    assert.equal((await signed('9002', 'r-9', nowSec())).status, 200);
+    assert.equal(status(b.pay.id), 'pending', 'moneda distinta no se publica');
+    createReply = () => ({ id: 9003, status: 'approved', status_detail: 'accredited', external_reference: `pago-${b.pay.id}`, transaction_amount: 3900, currency_id: '' });
+    await req('POST', `/api/account/payments/${b.pay.id}/mercadopago`, { formData: { token: 't', payment_method_id: 'visa', installments: 1, payer: { email: 'marta@mp.example' } } });
+    assert.equal(status(b.pay.id), 'pending', 'moneda vacía en la respuesta del Brick tampoco');
+    assert.equal((await client()('GET', `/api/listings/${b.listingId}`)).status, 404);
+
+    // 6) Admin → Pagos: Confirmar no aprueba pagos de Mercado Pago pendientes
+    const admin = client();
+    await admin('POST', '/api/admin/login', { password: 'secreto' });
+    const manual = await admin('POST', `/api/admin/payments/${b.pay.id}/approve`, {});
+    assert.equal(manual.status, 400);
+    assert.match(manual.json.error, /transferencias/);
+    assert.equal(status(b.pay.id), 'pending');
+    assert.equal((await client()('GET', `/api/listings/${b.listingId}`)).status, 404);
+
+    // …y sí confirma transferencias
+    const t = await req('POST', '/api/account/listings', listingForm({ category: 'empleo-maldonado', title: 'Cajera para parador' }));
+    const tp = (await req('POST', `/api/account/listings/${t.json.id}/checkout`, { plan_id: impulso.id, method: 'transfer' })).json;
+    assert.equal((await admin('POST', `/api/admin/payments/${tp.id}/approve`, {})).status, 200);
+    assert.equal(status(tp.id), 'approved');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.MP_ACCESS_TOKEN;
+    delete process.env.MP_PUBLIC_KEY;
+    delete process.env.MP_WEBHOOK_SECRET;
+  }
+});
