@@ -249,6 +249,7 @@ function createApp(db, options = {}) {
     delete input.expires_at;
     prepareImages(req, input);
     const { data, errors } = validateListing(input);
+    if (getCategory(data.category)?.adminOnly) errors.category = 'En esta sección publica solo el sitio.';
     if (body.accept_terms !== 'on' && body.accept_terms !== true && body.accept_terms !== '1') {
       errors.accept_terms = 'Tenés que aceptar las condiciones.';
     }
